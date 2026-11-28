@@ -63,11 +63,25 @@
  * a read, 0xFFFD reads the register and 0xBFFD selects nothing, so it reads
  * the floating bus.
  *
- * Not modelled on the +2: its two joystick ports, which read as if nothing
- * were plugged in; the keypad and the RS232 socket, which share the sound
- * chip's port A and are taken to read as empty; what a write to port 0xFE
- * comes back as on bit 6, which the 48K here leaves out as well, so that
- * the EAR socket alone answers there on both; the crash a 128 is reported
+ * The +2 has two joystick sockets, read by a chip of Amstrad's, the 40057,
+ * which joins the data bus on the processor's side of the resistors, as the
+ * sound chip does. On a read of a port with A0 low it pulls low the bit of
+ * each switch held: JOYSTICK 1's when A12 is low too, the half-row of 0 to
+ * 6, and JOYSTICK 2's when A11 is, the half-row of 1 to 5. The redraw gives
+ * the chip's pins and not its logic: that it answers at A0 low is read from
+ * the manual's two ports, both even; and that it only ever pulls a line low
+ * is read from the number keys on its half-rows, which still read with it
+ * on the bus. Where the sound chip answers too, both drive the processor's
+ * half, and the 40057's low is taken to win; nothing found measures it. Each direction reads as
+ * the number key on its bit, and a held switch and a pressed key read
+ * together as two keys would. The chip is not on the matrix, so a direction
+ * and its key are held and let go apart; a 48K has no such chip, and a
+ * joystick on one needs an interface, none of which is built here.
+ *
+ * Not modelled on the +2: the keypad and the RS232 socket, which share the
+ * sound chip's port A and are taken to read as empty; what a write to port
+ * 0xFE comes back as on bit 6, which the 48K here leaves out as well, so
+ * that the EAR socket alone answers there on both; the crash a 128 is reported
  * to suffer soon after the I register points at memory the ULA wants,
  * where the snow ula.h leaves out begins; and the paging logic one report
  * has some +2s carry, which ignores a read of port 0x7FFD.
@@ -159,8 +173,26 @@
  *   through 68K each, every one behind 1uF; GI SOUND, the MIC line and the
  *   tape's EAR line again through 10K and 100nF each to a socket, SK1 AUDIO
  *   OUT; 390R from the EAR pin to ground and 680R from it to the tape's
- *   line; and a crystal marked "35.4690 MHz", halved by a 74F74 into the
- *   ULA.
+ *   line; a crystal marked "35.4690 MHz", halved by a 74F74 into the ULA;
+ *   and IC1, Amstrad's 40057, with A0, A11, A12, RDL and IORQ among its
+ *   inputs and its D0 to D4 joined to the bus on the processor's side of
+ *   the resistors, taking LEFT, RIGHT, UP and DOWN from both joystick
+ *   sockets, PL7 and PL8, FIRE from PL8, and, on its pin 11, which the
+ *   drawing leaves unlabelled, PL7's pin 4, the pin PL8 carries FIRE on.
+ * - The +2's manual, Ivor Spital and Rupert Goodwins, Amstrad, second
+ *   edition, 1986, https://archive.org/details/sinclair-zx-spectrum-plus-2-manual
+ *   — "IN 63486 reads the half-row 1 to 5 (and JOYSTICK 2)", "IN 61438
+ *   reads the half-row 0 to 6 (and JOYSTICK 1)"; "D0 is for the outside
+ *   key"; "For JOYSTICK 1, bit 0 is fire, bit 1 is up, bit 2 is down, bit 3
+ *   is right and bit 4 is left. For JOYSTICK 2, bit 0 is left, bit 1 is
+ *   right, bit 2 is down, bit 3 is up and bit 4 is fire. From BASIC, these
+ *   read as the number keys"; "the +2's joystick circuitry is designed to
+ *   work exactly like the Interface Two"; and of 48 BASIC, "The JOYSTICK 1
+ *   and JOYSTICK 2 sockets will still operate". The +3's manual, a later
+ *   machine's,
+ *   https://worldofspectrum.org/ZXSpectrum128+3Manual/chapter8pt23.html,
+ *   gives the same bit lists and swaps the two labels in its list of ports;
+ *   the +2's own manual is followed here.
  * - JL's reading of the 128's paging logic, a HAL10H8 whose fuse was blown,
  *   by trying every input, https://trastero.speccy.org/cosas/JL/Pal/PAL10H8.html
  *   — "BANK = /A15Z * /A1Z * /IORQ * /RDL + /A15Z * /A1Z * /IORQ * /WRL",
@@ -339,6 +371,18 @@ typedef enum {
  * are not characters at all. */
 keyboard_key spectrum_key_for_character(char character, spectrum_shift *shift);
 
+/* The +2's joystick sockets, numbered as its manual numbers them, and a
+   switch of each as a bit of the byte that holds it, in an order of our own:
+   neither socket's order on the port, which spectrum.c keeps. */
+#define SPECTRUM_JOYSTICK_1 0
+#define SPECTRUM_JOYSTICK_2 1
+#define SPECTRUM_JOYSTICKS 2
+#define SPECTRUM_JOYSTICK_LEFT 0x01
+#define SPECTRUM_JOYSTICK_RIGHT 0x02
+#define SPECTRUM_JOYSTICK_UP 0x04
+#define SPECTRUM_JOYSTICK_DOWN 0x08
+#define SPECTRUM_JOYSTICK_FIRE 0x10
+
 typedef struct {
   spectrum_model model;
 
@@ -384,6 +428,11 @@ typedef struct {
   /* The deck, host-owned as a disc is, and NULL when there is none. Nothing
      on this board reaches it: a Spectrum has no motor line. */
   tape_t *tape;
+
+  /* The switches held on each of the +2's joystick sockets, a set bit for
+     each, by SPECTRUM_JOYSTICK_1 and _2; an empty socket holds none. A 48K
+     has no sockets and never reads these. */
+  uint8_t joysticks[SPECTRUM_JOYSTICKS];
 
   /* Host-provided storage; the core allocates nothing. The +2's banks lie
      in order, bank 0 first. */

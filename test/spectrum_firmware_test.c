@@ -674,6 +674,53 @@ static void the_plus2s_48_basic_locks_the_paging(void) {
   reads(ULA_ROWS - 1, 0, expected);
 }
 
+/* "From BASIC, these read as the number keys" (the +2's manual, spectrum.h):
+   each switch of each socket types the digit on its bit through the ROM's
+   own scan of the keyboard. By the manual's lists JOYSTICK 1's left, right,
+   down, up and fire are bits 4 to 0 of the half-row of 0 to 6, so the keys
+   6, 7, 8, 9 and 0, and JOYSTICK 2's are bits 0 to 4 of 1 to 5. */
+static void hold_every_joystick_switch(void) {
+  static const uint8_t in_order[] = {SPECTRUM_JOYSTICK_LEFT, SPECTRUM_JOYSTICK_RIGHT,
+                                     SPECTRUM_JOYSTICK_DOWN, SPECTRUM_JOYSTICK_UP,
+                                     SPECTRUM_JOYSTICK_FIRE};
+  for (unsigned socket = 0; socket < SPECTRUM_JOYSTICKS; socket++) {
+    for (size_t index = 0; index < sizeof in_order; index++) {
+      spectrum.joysticks[socket] = in_order[index];
+      run_frames(FRAMES_PER_KEY);
+      spectrum.joysticks[socket] = 0;
+      run_frames(FRAMES_PER_KEY);
+    }
+  }
+}
+
+static void the_plus2s_joysticks_type_their_digits_in_128_basic(void) {
+  if (!power_on_plus2()) {
+    return;
+  }
+  run_frames(FRAMES_TO_PROMPT);
+  type_key(SPECTRUM_KEY(4, 4), SPECTRUM_CAPS_SHIFT);
+  type_key(SPECTRUM_ENTER, KEYBOARD_NO_KEY);
+  run_frames(FRAMES_PER_KEY);
+  hold_every_joystick_switch();
+  reads(0, 0, "6789012345");
+}
+
+/* And in 48 BASIC, where "The JOYSTICK 1 and JOYSTICK 2 sockets will still
+   operate". */
+static void the_plus2s_joysticks_type_their_digits_in_48_basic(void) {
+  if (!power_on_plus2()) {
+    return;
+  }
+  run_frames(FRAMES_TO_PROMPT);
+  for (int item = 0; item < 3; item++) {
+    type_key(SPECTRUM_KEY(4, 4), SPECTRUM_CAPS_SHIFT);
+  }
+  type_key(SPECTRUM_ENTER, KEYBOARD_NO_KEY);
+  run_frames(FRAMES_TO_PROMPT);
+  hold_every_joystick_switch();
+  reads(ULA_ROWS - 1, 0, "6789012345");
+}
+
 /* PLAY "c" is middle C, which the ROM's note table plays on channel A with
    a tone period of 0x01A8, 424 (Farrow: "Octave 5, Note 60 - C ... C4
    Middle C"). A tone channel's wave lasts 16 clocks of the sound chip a
@@ -772,6 +819,8 @@ int main(int argc, char **argv) {
   TEST_RUN(the_plus2s_menu_reads_the_same_through_the_beam);
   TEST_RUN(the_plus2s_128_basic_does_arithmetic_typed_letter_by_letter);
   TEST_RUN(the_plus2s_48_basic_locks_the_paging);
+  TEST_RUN(the_plus2s_joysticks_type_their_digits_in_128_basic);
+  TEST_RUN(the_plus2s_joysticks_type_their_digits_in_48_basic);
   TEST_RUN(play_c_sounds_middle_c_through_the_sound_chip);
   TEST_RUN(beep_1_0_plays_middle_c_on_the_plus2);
   TEST_RUN(the_plus2s_tape_loader_loads_a_program_and_runs_it);

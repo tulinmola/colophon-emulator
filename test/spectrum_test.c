@@ -1106,6 +1106,100 @@ static void port_a_reads_high_with_nothing_plugged_in(void) {
   TEST_EQUAL(read_port_and_halt(0xFFFD), 0xFF);
 }
 
+/* The +2's manual: "IN 61438 reads the half-row 0 to 6 (and JOYSTICK 1)",
+   "IN 63486 reads the half-row 1 to 5 (and JOYSTICK 2)", and "For JOYSTICK
+   1, bit 0 is fire, bit 1 is up, bit 2 is down, bit 3 is right and bit 4 is
+   left. For JOYSTICK 2, bit 0 is left, bit 1 is right, bit 2 is down, bit 3
+   is up and bit 4 is fire" (spectrum.h). Each switch alone pulls its own
+   bit down. */
+static void each_joystick_switch_reads_where_the_manual_puts_it(void) {
+  const struct {
+    unsigned socket;
+    uint8_t held;
+    uint16_t port;
+    uint8_t bit;
+  } switches[] = {
+      {SPECTRUM_JOYSTICK_1, SPECTRUM_JOYSTICK_FIRE, 61438, 0},
+      {SPECTRUM_JOYSTICK_1, SPECTRUM_JOYSTICK_UP, 61438, 1},
+      {SPECTRUM_JOYSTICK_1, SPECTRUM_JOYSTICK_DOWN, 61438, 2},
+      {SPECTRUM_JOYSTICK_1, SPECTRUM_JOYSTICK_RIGHT, 61438, 3},
+      {SPECTRUM_JOYSTICK_1, SPECTRUM_JOYSTICK_LEFT, 61438, 4},
+      {SPECTRUM_JOYSTICK_2, SPECTRUM_JOYSTICK_LEFT, 63486, 0},
+      {SPECTRUM_JOYSTICK_2, SPECTRUM_JOYSTICK_RIGHT, 63486, 1},
+      {SPECTRUM_JOYSTICK_2, SPECTRUM_JOYSTICK_DOWN, 63486, 2},
+      {SPECTRUM_JOYSTICK_2, SPECTRUM_JOYSTICK_UP, 63486, 3},
+      {SPECTRUM_JOYSTICK_2, SPECTRUM_JOYSTICK_FIRE, 63486, 4},
+  };
+  for (size_t index = 0; index < sizeof switches / sizeof switches[0]; index++) {
+    power_on_plus2();
+    spectrum.joysticks[switches[index].socket] = switches[index].held;
+    uint8_t read = read_port_and_halt(switches[index].port);
+    TEST_EQUAL(read & 0x1F, 0x1F & ~(1u << switches[index].bit));
+    TEST_EQUAL(read & 0xA0, 0xA0);
+  }
+}
+
+/* A socket answers on its own half-row only, with every switch held, and
+   only on a port with A0 low, as the ULA does: the redraw has A0 among the
+   chip's inputs and the manual's two ports have it low (spectrum.h). On an
+   odd port the floating bus answers, which near the top of the frame is the
+   board's 0xFF. */
+static void a_joystick_answers_its_own_half_row_only(void) {
+  const uint8_t every_switch = SPECTRUM_JOYSTICK_LEFT | SPECTRUM_JOYSTICK_RIGHT |
+                               SPECTRUM_JOYSTICK_UP | SPECTRUM_JOYSTICK_DOWN |
+                               SPECTRUM_JOYSTICK_FIRE;
+  const struct {
+    unsigned socket;
+    uint16_t own;
+    uint16_t other;
+  } sockets[] = {{SPECTRUM_JOYSTICK_1, 0xEFFE, 0xF7FE}, {SPECTRUM_JOYSTICK_2, 0xF7FE, 0xEFFE}};
+  for (size_t index = 0; index < sizeof sockets / sizeof sockets[0]; index++) {
+    power_on_plus2();
+    spectrum.joysticks[sockets[index].socket] = every_switch;
+    TEST_EQUAL(read_port_and_halt(sockets[index].own) & 0x1F, 0x00);
+    TEST_EQUAL(read_port_and_halt(sockets[index].other) & 0x1F, 0x1F);
+    TEST_EQUAL(read_port_and_halt(0xFEFE) & 0x1F, 0x1F); /* CAPS SHIFT to V */
+    TEST_EQUAL(read_port_and_halt((uint16_t)(sockets[index].own | 0x0001)), 0xFF);
+  }
+}
+
+/* The keys read beside the chip, and both sockets with them when both
+   half-rows are selected: JOYSTICK 1's left (bit 4) and the key 0 (bit 0)
+   on 0 to 6, JOYSTICK 2's right (bit 1) on 1 to 5. A key and the direction
+   on its bit are let go apart. */
+static void joysticks_and_keys_read_together(void) {
+  power_on_plus2();
+  spectrum.joysticks[SPECTRUM_JOYSTICK_1] = SPECTRUM_JOYSTICK_LEFT;
+  spectrum.joysticks[SPECTRUM_JOYSTICK_2] = SPECTRUM_JOYSTICK_RIGHT;
+  keyboard_press(&spectrum.keyboard, SPECTRUM_KEY(4, 0));
+  TEST_EQUAL(read_port_and_halt(0xEFFE) & 0x1F, 0x0E);
+  TEST_EQUAL(read_port_and_halt(0xE7FE) & 0x1F, 0x0C);
+  keyboard_press(&spectrum.keyboard, SPECTRUM_KEY(4, 4)); /* the key 6 */
+  spectrum.joysticks[SPECTRUM_JOYSTICK_1] = 0;
+  TEST_EQUAL(read_port_and_halt(0xEFFE) & 0x1F, 0x0E);
+}
+
+/* Where the sound chip answers too, both it and the 40057 drive the
+   processor's half of the bus, and the 40057's low is taken to win
+   (spectrum.h). A read of 0xEFFC selects JOYSTICK 1's half-row, A12 being
+   low, and reads the selected register, here port A, which reads 0xFF with
+   nothing plugged into the keypad or RS232 socket. */
+static void a_joystick_pulls_the_sound_chips_byte_low_too(void) {
+  power_on_plus2();
+  spectrum.joysticks[SPECTRUM_JOYSTICK_1] = SPECTRUM_JOYSTICK_FIRE;
+  write_port_and_halt(0xFFFD, AY38910_PORT_A);
+  TEST_EQUAL(read_port_and_halt(0xEFFC), 0xFE);
+}
+
+/* A 48K has no sockets: whatever its joystick bytes hold, the half-rows
+   read the keys alone. */
+static void a_48k_has_no_joystick_to_read(void) {
+  power_on_48k(SPECTRUM_RAM_48K);
+  spectrum.joysticks[SPECTRUM_JOYSTICK_1] = SPECTRUM_JOYSTICK_FIRE;
+  spectrum.joysticks[SPECTRUM_JOYSTICK_2] = SPECTRUM_JOYSTICK_FIRE;
+  TEST_EQUAL(read_port_and_halt(0xE7FE) & 0x1F, 0x1F);
+}
+
 /* The chip is clocked at half the processor's rate, and, as spectrum.c
    takes it, whether the processor's clock is held or not. */
 static void the_sound_chip_runs_at_half_the_clock(void) {
@@ -1309,6 +1403,11 @@ int main(void) {
   TEST_RUN(a_plus2_is_in_48k_mode_once_its_paging_is_locked);
   TEST_RUN(the_sound_chip_outshouts_the_ula_on_an_even_port);
   TEST_RUN(port_a_reads_high_with_nothing_plugged_in);
+  TEST_RUN(each_joystick_switch_reads_where_the_manual_puts_it);
+  TEST_RUN(a_joystick_answers_its_own_half_row_only);
+  TEST_RUN(joysticks_and_keys_read_together);
+  TEST_RUN(a_joystick_pulls_the_sound_chips_byte_low_too);
+  TEST_RUN(a_48k_has_no_joystick_to_read);
   TEST_RUN(the_sound_chip_runs_at_half_the_clock);
   TEST_RUN(the_plus2s_sound_follows_from_the_board_and_its_measurements);
   TEST_RUN(the_plus2s_beeper_outweighs_a_channel_at_its_loudest);

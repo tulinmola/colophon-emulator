@@ -74,6 +74,42 @@ static uint8_t read_video(const spectrum_t *spectrum, uint16_t address) {
   return offset < spectrum->ram_size ? spectrum->ram[offset] : IDLE_BUS;
 }
 
+/* The +2's 40057 answers for JOYSTICK 1 when A12 is low and for JOYSTICK 2
+   when A11 is, and pulls low, socket by socket, the bit the +2's manual
+   gives each switch (spectrum.h): JOYSTICK 1 reads as the keys 0 to 6, fire
+   on "the outside key", and JOYSTICK 2 as 1 to 5, left on it. */
+static const uint16_t joystick_address_lines[SPECTRUM_JOYSTICKS] = {0x1000, 0x0800};
+static const struct {
+  uint8_t switch_bit;
+  uint8_t pulls[SPECTRUM_JOYSTICKS];
+} joystick_switches[] = {
+    {SPECTRUM_JOYSTICK_FIRE, {0x01, 0x10}}, {SPECTRUM_JOYSTICK_UP, {0x02, 0x08}},
+    {SPECTRUM_JOYSTICK_DOWN, {0x04, 0x04}}, {SPECTRUM_JOYSTICK_RIGHT, {0x08, 0x02}},
+    {SPECTRUM_JOYSTICK_LEFT, {0x10, 0x01}},
+};
+
+/* The chip is taken to decode A0 as the ULA does (spectrum.h), so it
+   answers the ULA's ports; a 48K has no such chip. */
+static bool joysticks_answer(const spectrum_t *spectrum, uint16_t port) {
+  return spectrum->model == SPECTRUM_PLUS2 && (port & 0x0001) == 0;
+}
+
+static uint8_t joystick_pulls(const spectrum_t *spectrum, uint16_t port) {
+  uint8_t pulled = 0;
+  for (unsigned socket = 0; socket < SPECTRUM_JOYSTICKS; socket++) {
+    if ((port & joystick_address_lines[socket]) != 0) {
+      continue;
+    }
+    for (size_t index = 0; index < sizeof joystick_switches / sizeof joystick_switches[0];
+         index++) {
+      if ((spectrum->joysticks[socket] & joystick_switches[index].switch_bit) != 0) {
+        pulled |= joystick_switches[index].pulls[socket];
+      }
+    }
+  }
+  return pulled;
+}
+
 /* Every zero in the top half of the address selects a half-row, and the
    selected ones are wire-ANDed together — so an address with several bits
    low reads several half-rows at once, and one with none reads no keys.
@@ -124,13 +160,18 @@ static ay38910_function psg_function(uint16_t port, bool writing) {
 
 /* A port nothing answers is read through the resistors between the two
    halves of the data bus, so it gives whatever is on the ULA's half. The
-   sound chip is on the processor's half (Worsley's +2 redraw), so where it
-   and the ULA both answer, the processor reads the chip; that is the
-   drawing's reading, and nothing found measures it. */
+   sound chip and the 40057 are on the processor's half (Worsley's +2
+   redraw), so where the sound chip and the ULA both answer, the processor
+   reads the sound chip, which is the drawing's reading; and the 40057 is
+   taken to pull its bits low in whichever byte the processor reads, the
+   sound chip's included, which nothing found measures. */
 static uint8_t io_read(spectrum_t *spectrum, uint16_t port) {
   uint8_t data = ula_answers(port) ? read_keyboard(spectrum, port) : spectrum->ula_bus;
   if (psg_answers(spectrum, port)) {
     data = ay38910_access(&spectrum->psg, psg_function(port, false), data);
+  }
+  if (joysticks_answer(spectrum, port)) {
+    data &= (uint8_t)~joystick_pulls(spectrum, port);
   }
   return data;
 }
