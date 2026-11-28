@@ -6,6 +6,7 @@
  * see whether they stay together. What the format cannot carry shows up as
  * the two machines parting company.
  */
+#include <stdlib.h>
 #include <string.h>
 
 #include "spectrum_snapshot.h"
@@ -810,7 +811,13 @@ static bool same_registers(const z80_t *one, const z80_t *other) {
 }
 
 static bool unchanged(const spectrum_t *machine) {
-  return same_registers(&machine->cpu, &before.cpu) &&
+  const z80_t *cpu = &machine->cpu;
+  return same_registers(cpu, &before.cpu) && cpu->wz == before.cpu.wz &&
+         cpu->halted == before.cpu.halted && cpu->ei == before.cpu.ei && cpu->q == before.cpu.q &&
+         machine->ula.border == before.ula.border && machine->ula.speaker == before.ula.speaker &&
+         machine->ula.microphone == before.ula.microphone &&
+         machine->psg.selected == before.psg.selected &&
+         machine->psg.chip_selected == before.psg.chip_selected &&
          machine->ula.frame_tick == before.ula.frame_tick &&
          machine->bank_register == before.bank_register &&
          memcmp(machine->psg.registers, before.psg.registers, sizeof before.psg.registers) == 0 &&
@@ -1374,6 +1381,725 @@ static void an_interrupt_mode_the_processor_has_not_got_is_refused(void) {
                                         &problem));
 }
 
+/* The .szx format, read and never written: each file below is built by
+   hand from the format's description (spectrum_snapshot.h). Every file
+   begins with the header, the processor's block and the ULA's, so their
+   bytes sit at fixed places a test can change. */
+
+#define SZX_FILE_ROOM 140000
+static uint8_t szx_file[SZX_FILE_ROOM];
+static size_t szx_length;
+static uint8_t scratch[SPECTRUM_SNAPSHOT_SZX_SCRATCH_SIZE];
+
+#define AT_Z80R 16 /* after the header and the block's own eight bytes */
+#define AT_SPCR (AT_Z80R + 37 + 8)
+#define AT_HEADER_FLAGS 7
+
+/* Where each page stored raw begins in the file, so a test can change a
+   byte of it. */
+static size_t raw_page_at[8];
+
+static void put_bytes(size_t at, uint32_t value, unsigned count) {
+  for (unsigned index = 0; index < count; index++) {
+    szx_file[at + index] = (uint8_t)(value >> (8 * index));
+  }
+}
+
+static void add_szx_block(const char *id, const uint8_t *data, uint32_t size) {
+  memcpy(szx_file + szx_length, id, 4);
+  put_bytes(szx_length + 4, size, 4);
+  if (data != NULL) {
+    memcpy(szx_file + szx_length + 8, data, size);
+  }
+  szx_length += 8 + (size_t)size;
+}
+
+/* Registers that all differ, so that two read into each other's places
+   show: AF &1122, BC &3344, DE &5566, HL &7788, AF' &99AA, BC' &BBCC, DE'
+   &DDEE, HL' &F001, IX &2345, IY &6789, SP &ABCD, PC &8642, I &3F, R &C5,
+   IFF1 set and IFF2 clear, mode 2, the count at 0, no flags, and MEMPTR
+   &4D2E. The ULA's: border 3, nothing paged, MIC and EAR both set. */
+static void begin_szx(uint8_t minor, uint8_t machine) {
+  static const uint8_t registers[37] = {
+      0x22, 0x11, 0x44, 0x33, 0x66, 0x55, 0x88, 0x77, 0xAA, 0x99, 0xCC, 0xBB, 0xEE,
+      0xDD, 0x01, 0xF0, 0x45, 0x23, 0x89, 0x67, 0xCD, 0xAB, 0x42, 0x86, 0x3F, 0xC5,
+      0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2E, 0x4D,
+  };
+  static const uint8_t ula[8] = {0x03, 0x00, 0x00, 0x18};
+  memset(szx_file, 0, sizeof szx_file);
+  memcpy(szx_file, "ZXST", 4);
+  szx_file[4] = 1;
+  szx_file[5] = minor;
+  szx_file[6] = machine;
+  szx_length = 8;
+  add_szx_block("Z80R", registers, sizeof registers);
+  add_szx_block("SPCR", ula, sizeof ula);
+  memset(raw_page_at, 0, sizeof raw_page_at);
+}
+
+static uint8_t page_bytes[SPECTRUM_BANK_SIZE + 64];
+
+/* A page as a RAMP block holds it: two bytes of flags, its number, and its
+   bytes, stored raw. */
+static void add_ramp(uint8_t page, uint16_t flags, const uint8_t *stored, size_t length) {
+  static uint8_t block[3 + SPECTRUM_BANK_SIZE + 64];
+  block[0] = (uint8_t)flags;
+  block[1] = (uint8_t)(flags >> 8);
+  block[2] = page;
+  memcpy(block + 3, stored, length);
+  add_szx_block("RAMP", block, (uint32_t)(3 + length));
+}
+
+static void add_szx_page(uint8_t page) {
+  for (size_t at = 0; at < SPECTRUM_BANK_SIZE; at++) {
+    page_bytes[at] = page_pattern(page, at);
+  }
+  raw_page_at[page] = szx_length + 8 + 3;
+  add_ramp(page, 0x0000, page_bytes, SPECTRUM_BANK_SIZE);
+}
+
+static uint32_t adler32(const uint8_t *data, size_t length) {
+  uint32_t low = 1;
+  uint32_t high = 0;
+  for (size_t at = 0; at < length; at++) {
+    low = (low + data[at]) % 65521;
+    high = (high + low) % 65521;
+  }
+  return high << 16 | low;
+}
+
+/* A page compressed as a zlib stream of one stored block, `length` bytes of
+   the page's pattern: one page when `length` is 16384. */
+static void add_stored_zlib_page(uint8_t page, size_t length) {
+  static uint8_t stream[2 + 5 + SPECTRUM_BANK_SIZE + 64 + 4];
+  for (size_t at = 0; at < length; at++) {
+    page_bytes[at] = page_pattern(page, at);
+  }
+  stream[0] = 0x78;
+  stream[1] = 0x01;
+  stream[2] = 0x01; /* the last block, stored */
+  stream[3] = (uint8_t)length;
+  stream[4] = (uint8_t)(length >> 8);
+  stream[5] = (uint8_t)~length;
+  stream[6] = (uint8_t)(~length >> 8);
+  memcpy(stream + 7, page_bytes, length);
+  uint32_t checksum = adler32(page_bytes, length);
+  for (int index = 0; index < 4; index++) {
+    stream[7 + length + (size_t)index] = (uint8_t)(checksum >> (24 - 8 * index));
+  }
+  add_ramp(page, 0x0001, stream, 7 + length + 4);
+}
+
+/* Page 2's pattern as zlib 1.3 compresses it at level 9, through Python's
+   zlib.compress: one block of dynamic codes, opening 78 DA, as every page
+   of the files examined does. */
+static void add_zlib_made_page_2(void) {
+  static const uint8_t stream[] = {
+      0x78, 0xDA, 0xED, 0xC7, 0x37, 0x01, 0x00, 0x30, 0x0C, 0x00, 0x20, 0x2B, 0xE9, 0x9E,
+      0xFE, 0xF5, 0x55, 0x46, 0x1F, 0xF8, 0x88, 0x94, 0x4B, 0x6D, 0x7D, 0xCC, 0xB5, 0xCF,
+      0x0D, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+      0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+      0x11, 0x11, 0x11, 0x11, 0xF9, 0x91, 0x07, 0x51, 0x23, 0x80, 0x76,
+  };
+  add_ramp(2, 0x0001, stream, sizeof stream);
+}
+
+/* A 48K's pages, one of each kind: raw, zlib's own, and a stored block. */
+static void add_szx_48k_pages(void) {
+  add_szx_page(5);
+  add_zlib_made_page_2();
+  add_stored_zlib_page(0, SPECTRUM_BANK_SIZE);
+}
+
+/* A 128K's, out of order, raw and compressed by turns. */
+static void add_szx_128k_pages(void) {
+  static const uint8_t order[] = {7, 3, 5, 0, 6, 1, 4, 2};
+  for (size_t index = 0; index < sizeof order; index++) {
+    if (index % 2 == 0) {
+      add_szx_page(order[index]);
+    } else {
+      add_stored_zlib_page(order[index], SPECTRUM_BANK_SIZE);
+    }
+  }
+}
+
+/* The file is handed over in memory of exactly its length, so that a read
+   past its end is one past the allocation, which the sanitized tier
+   reports. */
+static bool load_szx(spectrum_t *machine) {
+  uint8_t *exact = malloc(szx_length);
+  TEST_CHECK(exact != NULL);
+  if (exact == NULL) {
+    return false;
+  }
+  memcpy(exact, szx_file, szx_length);
+  const char *problem = NULL;
+  bool loaded = spectrum_snapshot_load_szx(machine, exact, szx_length, scratch, &problem);
+  TEST_CHECK(loaded == (problem == NULL));
+  free(exact);
+  return loaded;
+}
+
+static void szx_refused_and_left_alone(spectrum_t *machine) {
+  for (int tick = 0; tick < 1000; tick++) {
+    spectrum_tick(machine);
+  }
+  keep(machine);
+  TEST_CHECK(!load_szx(machine));
+  TEST_CHECK(unchanged(machine));
+}
+
+/* Each register where the format's table puts it, MEMPTR among them; the
+   border and the sound's two bits from the ULA's block; the pages where
+   their numbers put them, each as it is stored; and blocks of kinds this
+   reader does not read passed over. */
+static void an_szx_is_read_block_by_block(void) {
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  run(&restored, 2);
+  begin_szx(5, 1);
+  static const uint8_t creator[37] = "Fuse";
+  add_szx_block("CRTR", creator, sizeof creator);
+  add_szx_48k_pages();
+  static const uint8_t keyboard[5] = {0};
+  add_szx_block("KEYB", keyboard, sizeof keyboard);
+  add_szx_block("XYZZ", NULL, 0);
+  TEST_CHECK(load_szx(&restored));
+  const z80_t *cpu = &restored.cpu;
+  TEST_EQUAL(cpu->a, 0x11);
+  TEST_EQUAL(cpu->f, 0x22);
+  TEST_EQUAL((cpu->b << 8) | cpu->c, 0x3344);
+  TEST_EQUAL((cpu->d << 8) | cpu->e, 0x5566);
+  TEST_EQUAL((cpu->h << 8) | cpu->l, 0x7788);
+  TEST_EQUAL(cpu->af_, 0x99AA);
+  TEST_EQUAL(cpu->bc_, 0xBBCC);
+  TEST_EQUAL(cpu->de_, 0xDDEE);
+  TEST_EQUAL(cpu->hl_, 0xF001);
+  TEST_EQUAL((cpu->ixh << 8) | cpu->ixl, 0x2345);
+  TEST_EQUAL((cpu->iyh << 8) | cpu->iyl, 0x6789);
+  TEST_EQUAL(cpu->sp, 0xABCD);
+  TEST_EQUAL(cpu->pc, 0x8642);
+  TEST_EQUAL(cpu->i, 0x3F);
+  TEST_EQUAL(cpu->r, 0xC5);
+  TEST_CHECK(cpu->iff1);
+  TEST_CHECK(!cpu->iff2);
+  TEST_EQUAL(cpu->im, 2);
+  TEST_EQUAL(cpu->wz, 0x4D2E);
+  TEST_CHECK(!cpu->halted);
+  TEST_CHECK(!cpu->ei);
+  TEST_EQUAL(cpu->q, 0);
+  TEST_EQUAL(restored.ula.border, 3);
+  TEST_CHECK(restored.ula.speaker);
+  TEST_CHECK(restored.ula.microphone);
+  for (size_t at = 0; at < SPECTRUM_BANK_SIZE; at += 4097) {
+    TEST_EQUAL(restored_ram[at], page_pattern(5, at));
+    TEST_EQUAL(restored_ram[SPECTRUM_BANK_SIZE + at], page_pattern(2, at));
+    TEST_EQUAL(restored_ram[(size_t)2 * SPECTRUM_BANK_SIZE + at], page_pattern(0, at));
+  }
+
+  /* Of the ULA's last write only the sound's two bits are kept, "Only bits
+     3 and 4 (the MIC and EAR bits) are guaranteed to be valid", and of the
+     border byte only a border's three. */
+  szx_file[AT_SPCR] = 0xFB;
+  szx_file[AT_SPCR + 3] = 0xE7;
+  TEST_CHECK(load_szx(&restored));
+  TEST_EQUAL(restored.ula.border, 3);
+  TEST_CHECK(!restored.ula.speaker);
+  TEST_CHECK(!restored.ula.microphone);
+  szx_file[AT_SPCR + 3] = 0x10;
+  TEST_CHECK(load_szx(&restored));
+  TEST_CHECK(restored.ula.speaker);
+  TEST_CHECK(!restored.ula.microphone);
+}
+
+/* MEMPTR has its field from version 1.4; before, the same two bytes were
+   chBitReg and chReserved, and the register comes back as reset leaves
+   it. */
+static void memptr_is_read_from_version_1_4(void) {
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  begin_szx(3, 1);
+  add_szx_48k_pages();
+  TEST_CHECK(load_szx(&restored));
+  TEST_EQUAL(restored.cpu.wz, 0);
+  szx_file[5] = 4;
+  TEST_CHECK(load_szx(&restored));
+  TEST_EQUAL(restored.cpu.wz, 0x4D2E);
+}
+
+/* dwCyclesStart counts "up from zero" from the interrupt, as Fuse counts,
+   which is one less than the frame tick here (ula.h). A count past the
+   frame begins it at its top. */
+static void the_beam_resumes_a_tick_after_the_count(void) {
+  const struct {
+    uint32_t cycles;
+    uint32_t frame_tick;
+  } on_48k[] = {{0, 1}, {1000, 1001}, {69886, 69887}, {69887, 0}, {69888, 0}, {0xFFFFFFFF, 0}},
+    on_plus2[] = {{69887, 69888}, {70906, 70907}, {70907, 0}, {70908, 0}};
+  for (size_t index = 0; index < sizeof on_48k / sizeof on_48k[0]; index++) {
+    power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+    begin_szx(5, 1);
+    put_bytes(AT_Z80R + 29, on_48k[index].cycles, 4);
+    add_szx_48k_pages();
+    TEST_CHECK(load_szx(&restored));
+    TEST_EQUAL(restored.ula.frame_tick, on_48k[index].frame_tick);
+  }
+  for (size_t index = 0; index < sizeof on_plus2 / sizeof on_plus2[0]; index++) {
+    power_on_plus2_paging(&restored, plus2_restored_ram, 0x00);
+    begin_szx(5, 3);
+    put_bytes(AT_Z80R + 29, on_plus2[index].cycles, 4);
+    add_szx_128k_pages();
+    TEST_CHECK(load_szx(&restored));
+    TEST_EQUAL(restored.ula.frame_tick, on_plus2[index].frame_tick);
+  }
+}
+
+/* ZXSTZF_SUPPRESS_INTS, "The last instruction executed was an EI
+   instruction, an invalid $DD or $FD prefix or sequence of them", holds off
+   an interrupt for one instruction, as EI does here; ZXSTZF_FSET says the
+   last instruction set the flags, so Q holds F. */
+static void the_processors_flags_come_back(void) {
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  begin_szx(5, 1);
+  add_szx_48k_pages();
+  szx_file[AT_Z80R + 34] = 0x01;
+  TEST_CHECK(load_szx(&restored));
+  TEST_CHECK(restored.cpu.ei);
+  TEST_EQUAL(restored.cpu.q, 0);
+  szx_file[AT_Z80R + 34] = 0x04;
+  TEST_CHECK(load_szx(&restored));
+  TEST_CHECK(!restored.cpu.ei);
+  TEST_EQUAL(restored.cpu.q, 0x22);
+  szx_file[AT_Z80R + 34] = 0x05;
+  TEST_CHECK(load_szx(&restored));
+  TEST_CHECK(restored.cpu.ei);
+  TEST_EQUAL(restored.cpu.q, 0x22);
+}
+
+/* The processor is restored past its HALT, as it holds one here (z80.h).
+   Fuse writes the program counter on the HALT, JSpeccy past it; the byte
+   at the program counter says which, and where both bytes are HALTs, a
+   file whose creator's block names JSpeccy is read as JSpeccy writes. A
+   file that says halted with no HALT at either is refused, as is one that
+   says halted and holding off an interrupt, which the format keeps
+   apart. */
+static void a_halted_processor_stands_past_its_halt(void) {
+  static const uint8_t jspeccy[37] = "JSpeccy v0.95";
+  const struct {
+    uint16_t pc;
+    bool by_jspeccy;
+    uint16_t restored_pc;
+  } cases[] = {
+      {WAIT_HALT, false, WAIT_HALT + 1},
+      {WAIT_HALT + 1, false, WAIT_HALT + 1},
+      {WAIT_HALT + 1, true, WAIT_HALT + 1},
+      {0x5001, false, 0x5002},
+      {0x5001, true, 0x5001},
+      {0x5002, false, 0x5002},
+      {0x5002, true, 0x5002},
+  };
+  for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+    power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+    begin_szx(5, 1);
+    put_bytes(AT_Z80R + 22, cases[index].pc, 2);
+    szx_file[AT_Z80R + 34] = 0x02;
+    if (cases[index].by_jspeccy) {
+      add_szx_block("CRTR", jspeccy, sizeof jspeccy);
+    }
+    add_szx_48k_pages();
+    szx_file[raw_page_at[5] + 0x1000] = 0x76; /* HALT : HALT at &5000 */
+    szx_file[raw_page_at[5] + 0x1001] = 0x76;
+    TEST_CHECK(load_szx(&restored));
+    TEST_CHECK(restored.cpu.halted);
+    TEST_EQUAL(restored.cpu.pc, cases[index].restored_pc);
+  }
+
+  /* A creator's block too short to hold JSpeccy's name is not JSpeccy's. */
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  begin_szx(5, 1);
+  put_bytes(AT_Z80R + 22, WAIT_HALT, 2);
+  szx_file[AT_Z80R + 34] = 0x02;
+  add_szx_48k_pages();
+  add_szx_block("CRTR", jspeccy, 6);
+  TEST_CHECK(load_szx(&restored));
+  TEST_EQUAL(restored.cpu.pc, WAIT_HALT + 1);
+
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  begin_szx(5, 1);
+  put_bytes(AT_Z80R + 22, WAIT_HALT + 3, 2);
+  szx_file[AT_Z80R + 34] = 0x02;
+  add_szx_48k_pages();
+  szx_refused_and_left_alone(&restored);
+  put_bytes(AT_Z80R + 22, WAIT_HALT, 2);
+  szx_file[AT_Z80R + 34] = 0x03;
+  szx_refused_and_left_alone(&restored);
+  szx_file[AT_Z80R + 34] = 0x02;
+  add_szx_block("CRTR", jspeccy, sizeof jspeccy);
+  szx_refused_and_left_alone(&restored); /* JSpeccy's would be past it */
+
+  /* On a 48K, in the page that holds each third of its RAM: page 2 from
+     &8000 to &BFFF, page 0 after. */
+  const struct {
+    uint8_t page;
+    uint16_t offset;
+    uint16_t pc;
+  } edges[] = {{2, 0x0000, 0x8000}, {2, 0x3FFF, 0xBFFF}, {0, 0x0000, 0xC001}};
+  for (size_t index = 0; index < sizeof edges / sizeof edges[0]; index++) {
+    power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+    begin_szx(5, 1);
+    put_bytes(AT_Z80R + 22, edges[index].pc, 2);
+    szx_file[AT_Z80R + 34] = 0x02;
+    add_szx_page(5);
+    add_szx_page(2);
+    add_szx_page(0);
+    szx_file[raw_page_at[edges[index].page] + edges[index].offset] = 0x76;
+    TEST_CHECK(load_szx(&restored));
+    TEST_EQUAL(restored.cpu.pc, edges[index].pc == 0xC001 ? 0xC001 : edges[index].pc + 1);
+  }
+
+  /* On a +2 the byte is looked for in the ROM and the bank the file's own
+     paging selects. */
+  power_on_plus2_paging(&restored, plus2_restored_ram, 0x00);
+  rom[SPECTRUM_BANK_SIZE + 0x0100] = 0x76;
+  begin_szx(5, 3);
+  put_bytes(AT_Z80R + 22, 0x0100, 2);
+  szx_file[AT_Z80R + 34] = 0x02;
+  szx_file[AT_SPCR + 1] = 0x10;
+  add_szx_128k_pages();
+  TEST_CHECK(load_szx(&restored));
+  TEST_EQUAL(restored.cpu.pc, 0x0101);
+  szx_file[AT_SPCR + 1] = 0x00;
+  szx_refused_and_left_alone(&restored);
+  szx_file[raw_page_at[7] + 0x0123] = 0x76;
+  put_bytes(AT_Z80R + 22, 0xC123, 2);
+  szx_file[AT_SPCR + 1] = 0x07;
+  TEST_CHECK(load_szx(&restored));
+  TEST_EQUAL(restored.cpu.pc, 0xC124);
+  szx_file[AT_SPCR + 1] = 0x06;
+  szx_refused_and_left_alone(&restored);
+}
+
+/* Two chips in the same state, compared field by field: the struct holds
+   padding no comparison may read. */
+static bool same_chip(const ay38910_t *one, const ay38910_t *other) {
+  bool same = memcmp(one->registers, other->registers, sizeof one->registers) == 0 &&
+              one->selected == other->selected && one->chip_selected == other->chip_selected &&
+              one->port_a_input == other->port_a_input && one->divider == other->divider &&
+              one->noise_counter == other->noise_counter && one->noise_half == other->noise_half &&
+              one->noise_register == other->noise_register &&
+              one->envelope_counter == other->envelope_counter &&
+              one->envelope_half == other->envelope_half &&
+              one->envelope_step == other->envelope_step &&
+              one->envelope_turned == other->envelope_turned &&
+              one->envelope_holding == other->envelope_holding &&
+              one->envelope_ended == other->envelope_ended &&
+              one->envelope_zero_unheld == other->envelope_zero_unheld;
+  for (int channel = 0; channel < AY38910_CHANNELS; channel++) {
+    same = same && one->tone_counter[channel] == other->tone_counter[channel] &&
+           one->tone[channel] == other->tone[channel] &&
+           one->output[channel] == other->output[channel];
+  }
+  return same;
+}
+
+/* A 128K's and a +2's file: every bank where its page puts it, the bank
+   register's six bits, and the sound chip's registers through its own bus,
+   so that its masks apply, with the register the file names selected last.
+   Without the chip's block, the chip comes back as reset leaves it. A 48K
+   has no chip to give the block to, and passes it over. */
+static void a_plus2_takes_its_banks_paging_and_sound_from_an_szx(void) {
+  static uint8_t psg[18];
+  psg[0] = 0x02; /* ZXSTAYF_128AY */
+  psg[1] = 0x0B;
+  for (int index = 0; index < 16; index++) {
+    psg[2 + index] = (uint8_t)(0xF0 | index);
+  }
+  for (uint8_t machine = 2; machine <= 3; machine++) {
+    power_on_plus2_paging(&restored, plus2_restored_ram, 0x00);
+    ay38910_present_port_a(&restored.psg, 0x5A);
+    begin_szx(5, machine);
+    szx_file[AT_SPCR + 1] = 0xF7;
+    add_szx_128k_pages();
+    add_szx_block("AY\0", psg, sizeof psg);
+    TEST_CHECK(load_szx(&restored));
+    for (unsigned bank_number = 0; bank_number < 8; bank_number++) {
+      TEST_EQUAL(plus2_restored_ram[bank_number * SPECTRUM_BANK_SIZE + 5],
+                 page_pattern(bank_number, 5));
+    }
+    TEST_EQUAL(restored.bank_register, 0x37);
+    TEST_EQUAL(restored.psg.registers[0], 0xF0);
+    TEST_EQUAL(restored.psg.registers[1], 0x01); /* four bits of a coarse tone */
+    TEST_EQUAL(restored.psg.registers[8], 0x18); /* five of an amplitude */
+    TEST_EQUAL(restored.psg.selected, 0x0B);
+    TEST_EQUAL(restored.psg.port_a_input, 0x5A);
+  }
+  szx_length -= 8 + sizeof psg;
+  TEST_CHECK(load_szx(&restored));
+  ay38910_t reset;
+  ay38910_init(&reset);
+  ay38910_present_port_a(&reset, 0x5A);
+  TEST_CHECK(same_chip(&restored.psg, &reset));
+
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  begin_szx(4, 1);
+  add_szx_48k_pages();
+  add_szx_block("AY\0", psg, sizeof psg);
+  TEST_CHECK(load_szx(&restored));
+}
+
+/* "For 16k Spectrums, only page 5": a 16K's file, which only a 48K with
+   16K fitted takes, whose RAM ends at &8000. */
+static void a_16k_szx_holds_page_5_alone(void) {
+  begin_szx(5, 0);
+  add_szx_page(5);
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  szx_refused_and_left_alone(&restored);
+  power_on(&restored, restored_ram, SPECTRUM_RAM_16K);
+  restored_ram[SPECTRUM_RAM_16K] = 0x99; /* past the RAM a 16K has */
+  TEST_CHECK(load_szx(&restored));
+  TEST_EQUAL(restored_ram[1], page_pattern(5, 1));
+  TEST_EQUAL(restored_ram[SPECTRUM_RAM_16K], 0x99);
+
+  /* Its processor halted above its RAM has no HALT to stand on. */
+  put_bytes(AT_Z80R + 22, 0x8001, 2);
+  szx_file[AT_Z80R + 34] = 0x02;
+  szx_refused_and_left_alone(&restored);
+  szx_file[AT_Z80R + 34] = 0x00;
+  add_szx_page(2);
+  szx_refused_and_left_alone(&restored);
+}
+
+/* Each machine takes only its own, and the machines no model here builds
+   are refused by both. A file of "alternate timings", "one cycle later than
+   normal timings", is read as any other. */
+static void an_szx_of_another_machine_is_refused(void) {
+  power_on_plus2_paging(&restored, plus2_restored_ram, 0x00);
+  begin_szx(5, 1);
+  add_szx_48k_pages();
+  szx_refused_and_left_alone(&restored);
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  begin_szx(5, 2);
+  add_szx_128k_pages();
+  szx_refused_and_left_alone(&restored);
+
+  /* Each tried with a 128K's pages on a +2, a 48K's on a 48K and a 16K's on
+     a 16K, so that no refusal is for want of a page. */
+  for (unsigned machine = 4; machine <= 255; machine++) {
+    begin_szx(5, (uint8_t)machine);
+    add_szx_128k_pages();
+    power_on_plus2_paging(&restored, plus2_restored_ram, 0x00);
+    keep(&restored);
+    TEST_CHECK(!load_szx(&restored));
+    TEST_CHECK(unchanged(&restored));
+    begin_szx(5, (uint8_t)machine);
+    add_szx_48k_pages();
+    power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+    keep(&restored);
+    TEST_CHECK(!load_szx(&restored));
+    TEST_CHECK(unchanged(&restored));
+    begin_szx(5, (uint8_t)machine);
+    add_szx_page(5);
+    power_on(&restored, restored_ram, SPECTRUM_RAM_16K);
+    keep(&restored);
+    TEST_CHECK(!load_szx(&restored));
+    TEST_CHECK(unchanged(&restored));
+  }
+
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  begin_szx(5, 1);
+  szx_file[AT_HEADER_FLAGS] = 0x01;
+  add_szx_48k_pages();
+  TEST_CHECK(load_szx(&restored));
+  TEST_EQUAL(restored.ula.frame_tick, 1);
+}
+
+/* The header and the blocks must be what the format says: its signature,
+   major version 1 and any minor, blocks inside the file, and the
+   processor's and the ULA's blocks each once and of their size, as the
+   sound chip's must be when it is there. */
+static void a_malformed_szx_is_refused(void) {
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  begin_szx(9, 1);
+  add_szx_48k_pages();
+  TEST_CHECK(load_szx(&restored));
+  szx_file[4] = 2;
+  szx_refused_and_left_alone(&restored);
+  szx_file[4] = 1;
+  szx_file[0] = 'z';
+  szx_refused_and_left_alone(&restored);
+  szx_file[0] = 'Z';
+  size_t whole = szx_length;
+  szx_length = 7;
+  szx_refused_and_left_alone(&restored);
+  szx_length = whole + 7;
+  szx_refused_and_left_alone(&restored); /* the next block's header cut */
+  szx_length = whole - 1;
+  szx_refused_and_left_alone(&restored); /* the last block cut */
+  szx_length = whole;
+
+  static const uint8_t registers[37];
+  static const uint8_t ula[9];
+  static const uint8_t psg[18];
+  const struct {
+    const char *id;
+    const uint8_t *data;
+    uint32_t size;
+  } extra[] = {
+      {"Z80R", registers, 37},
+      {"SPCR", ula, 8},
+      {"AY\0", psg, 18},
+      {"AY\0", psg, 17},
+  };
+  for (size_t index = 0; index < sizeof extra / sizeof extra[0]; index++) {
+    begin_szx(5, 1);
+    add_szx_48k_pages();
+    add_szx_block(extra[index].id, extra[index].data, extra[index].size);
+    if (index == 2) {
+      TEST_CHECK(load_szx(&restored));
+      add_szx_block(extra[index].id, extra[index].data, extra[index].size);
+    }
+    szx_refused_and_left_alone(&restored);
+  }
+
+  /* Each block of registers missing, or of another size. */
+  begin_szx(5, 1);
+  add_szx_48k_pages();
+  memcpy(szx_file + AT_Z80R - 8, "Z80r", 4);
+  szx_refused_and_left_alone(&restored);
+  memcpy(szx_file + AT_Z80R - 8, "Z80R", 4);
+  memcpy(szx_file + AT_SPCR - 8, "SPCr", 4);
+  szx_refused_and_left_alone(&restored);
+  begin_szx(5, 1);
+  szx_length -= 8 + 8;
+  add_szx_block("SPCR", ula, 9);
+  add_szx_48k_pages();
+  szx_refused_and_left_alone(&restored);
+  begin_szx(5, 1);
+  szx_length = 8;
+  add_szx_block("Z80R", registers, 36);
+  add_szx_block("SPCR", ula, 8);
+  add_szx_48k_pages();
+  szx_refused_and_left_alone(&restored);
+
+  /* And an interrupt mode the processor has not got. */
+  begin_szx(5, 1);
+  add_szx_48k_pages();
+  szx_file[AT_Z80R + 28] = 3;
+  szx_refused_and_left_alone(&restored);
+}
+
+/* Every page the machine is written with, once, and nothing else; each
+   exactly 16K, raw or expanded. A page that fails is found before any is
+   written: the pages ahead of it here are good. */
+static void each_szx_page_is_there_once_and_whole(void) {
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  run(&restored, 1);
+  begin_szx(5, 1);
+  add_szx_48k_pages();
+  add_szx_page(5);
+  szx_refused_and_left_alone(&restored);
+
+  begin_szx(5, 1);
+  add_szx_page(5);
+  add_zlib_made_page_2();
+  szx_refused_and_left_alone(&restored);
+  for (unsigned page = 1; page <= 255; page++) {
+    if (page == 2 || page == 5) {
+      continue;
+    }
+    begin_szx(5, 1);
+    add_szx_48k_pages();
+    add_szx_page(5);
+    szx_file[szx_length - SPECTRUM_BANK_SIZE - 1] = (uint8_t)page;
+    keep(&restored);
+    TEST_CHECK(!load_szx(&restored));
+    TEST_CHECK(unchanged(&restored));
+  }
+
+  static const size_t lengths[] = {SPECTRUM_BANK_SIZE - 1, SPECTRUM_BANK_SIZE + 1};
+  for (size_t index = 0; index < 2; index++) {
+    begin_szx(5, 1);
+    add_szx_page(5);
+    add_zlib_made_page_2();
+    add_stored_zlib_page(0, lengths[index]);
+    szx_refused_and_left_alone(&restored);
+    begin_szx(5, 1);
+    add_szx_page(5);
+    add_zlib_made_page_2();
+    for (size_t at = 0; at < lengths[index]; at++) {
+      page_bytes[at] = 0x00;
+    }
+    add_ramp(0, 0x0000, page_bytes, lengths[index]);
+    szx_refused_and_left_alone(&restored);
+  }
+
+  /* A stream that fails its own checksum, and a block too short to name
+     its page. */
+  begin_szx(5, 1);
+  add_szx_page(5);
+  add_zlib_made_page_2();
+  add_stored_zlib_page(0, SPECTRUM_BANK_SIZE);
+  szx_file[szx_length - 1] ^= 0x01;
+  szx_refused_and_left_alone(&restored);
+  begin_szx(5, 1);
+  add_szx_48k_pages();
+  add_ramp(5, 0x0000, page_bytes, 0);
+  szx_length -= 1;
+  put_bytes(szx_length - 2 - 8 + 4, 2, 4);
+  szx_refused_and_left_alone(&restored);
+}
+
+/* A file taken with a ROM of its own, or a cartridge's in place of the
+   machine's, was running a ROM no machine here has. So was one taken with
+   an interface's ROM or RAM paged in, and one with ULAplus's palette on was
+   drawing in colours no ULA here has; with them paged out or off, the file
+   runs as on the bare machine. */
+static void hardware_not_built_here_in_use_is_refused(void) {
+  static const uint8_t rom_block[6 + SPECTRUM_BANK_SIZE];
+  power_on(&restored, restored_ram, SPECTRUM_RAM_48K);
+  begin_szx(5, 1);
+  add_szx_48k_pages();
+  add_szx_block("ROM\0", rom_block, sizeof rom_block);
+  szx_refused_and_left_alone(&restored);
+  begin_szx(5, 1);
+  add_szx_48k_pages();
+  add_szx_block("IF2R", rom_block, 4 + 16);
+  szx_refused_and_left_alone(&restored);
+
+  /* Each block at the least length that holds the byte saying whether its
+     hardware was in use, which is all of it read here, with that byte as it
+     is when the hardware is not and as it is when it is; and a byte
+     shorter, which cannot say. The ZXATASP names the page it has at 0x0000,
+     or 255 for none; the ZXCF pages its memory in while bit 7 of its memory
+     control register is clear, as Fuse reads it (spectrum_snapshot.h). */
+  const struct {
+    const char *id;
+    size_t at;
+    uint8_t idle;
+    uint8_t in_use;
+  } blocks[] = {
+      {"IF1\0", 0, 0x03, 0x07}, {"MFCE", 1, 0x02, 0x03},  {"B128", 0, 0x0B, 0x0F},
+      {"PLSD", 0, 0x06, 0x07},  {"OPUS", 0, 0x06, 0x07},  {"SNET", 0, 0x06, 0x07},
+      {"USPE", 0, 0x00, 0x01},  {"LEC\0", 0, 0x00, 0x01}, {"ZXAT", 7, 0xFF, 0x00},
+      {"ZXAT", 7, 0xFF, 0xFE},  {"ZXCF", 2, 0xBF, 0x3F},  {"DIDE", 0, 0x05, 0x07},
+      {"DMMC", 0, 0x05, 0x07},  {"PLTT", 0, 0x00, 0x01},
+  };
+  static uint8_t block[8];
+  for (size_t index = 0; index < sizeof blocks / sizeof blocks[0]; index++) {
+    uint32_t size = (uint32_t)blocks[index].at + 1;
+    memset(block, 0, sizeof block);
+    block[blocks[index].at] = blocks[index].idle;
+    begin_szx(5, 1);
+    add_szx_48k_pages();
+    add_szx_block(blocks[index].id, block, size);
+    TEST_CHECK(load_szx(&restored));
+    szx_file[szx_length - 1] = blocks[index].in_use;
+    szx_refused_and_left_alone(&restored);
+    begin_szx(5, 1);
+    add_szx_48k_pages();
+    add_szx_block(blocks[index].id, block, size - 1);
+    szx_refused_and_left_alone(&restored);
+  }
+}
+
 int main(void) {
   TEST_RUN(a_48k_snapshot_is_the_one_length_it_can_be);
   TEST_RUN(the_header_is_laid_out_as_the_format_says);
@@ -1411,5 +2137,16 @@ int main(void) {
   TEST_RUN(the_beam_resumes_where_the_counter_puts_it);
   TEST_RUN(the_emulators_settings_change_nothing);
   TEST_RUN(an_interrupt_mode_the_processor_has_not_got_is_refused);
+  TEST_RUN(an_szx_is_read_block_by_block);
+  TEST_RUN(memptr_is_read_from_version_1_4);
+  TEST_RUN(the_beam_resumes_a_tick_after_the_count);
+  TEST_RUN(the_processors_flags_come_back);
+  TEST_RUN(a_halted_processor_stands_past_its_halt);
+  TEST_RUN(a_plus2_takes_its_banks_paging_and_sound_from_an_szx);
+  TEST_RUN(a_16k_szx_holds_page_5_alone);
+  TEST_RUN(an_szx_of_another_machine_is_refused);
+  TEST_RUN(a_malformed_szx_is_refused);
+  TEST_RUN(each_szx_page_is_there_once_and_whole);
+  TEST_RUN(hardware_not_built_here_in_use_is_refused);
   return TEST_REPORT("spectrum snapshot");
 }

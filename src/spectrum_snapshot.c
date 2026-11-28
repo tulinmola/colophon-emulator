@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#include "inflate.h"
+
 /* Where each field sits, in the order the format lists them. Named rather
    than counted, because an off-by-one here is a machine that resumes with
    the wrong accumulator and no obvious reason why. */
@@ -181,6 +183,14 @@ static bool load_48k(spectrum_t *spectrum, const uint8_t *bytes, size_t length,
   return true;
 }
 
+/* The sound chip as reset leaves it, with whatever the board presents to
+   its port. */
+static void reset_psg(spectrum_t *spectrum) {
+  uint8_t presented = spectrum->psg.port_a_input;
+  ay38910_init(&spectrum->psg);
+  ay38910_present_port_a(&spectrum->psg, presented);
+}
+
 static bool load_128k(spectrum_t *spectrum, const uint8_t *bytes, size_t length,
                       const char **problem) {
   if (length == SPECTRUM_SNAPSHOT_SNA_48K_SIZE) {
@@ -239,11 +249,7 @@ static bool load_128k(spectrum_t *spectrum, const uint8_t *bytes, size_t length,
     }
   }
 
-  /* No register of the sound chip is in the format, so it comes back as
-     reset leaves it, with whatever the board presents to its port. */
-  uint8_t presented = spectrum->psg.port_a_input;
-  ay38910_init(&spectrum->psg);
-  ay38910_present_port_a(&spectrum->psg, presented);
+  reset_psg(spectrum); /* no register of the sound chip is in the format */
   return true;
 }
 
@@ -574,21 +580,20 @@ static void read_v1_registers(spectrum_t *spectrum, const uint8_t *bytes, uint8_
 
 /* Through the chip's own bus, as a CPC's snapshot restores its chip
    (cpc_snapshot.c): the registers written, the envelope settled as
-   ay38910.h settles one, and the address the file names written last,
-   which leaves the chip unselected where it was saved so. A CPC's format
-   keeps the chip's latch, and sends its low four bits first; this byte is
-   the last address the program wrote, which a chip it deselected never
-   latched, so it is sent once, as it was. */
-static void restore_psg(spectrum_t *spectrum, const uint8_t *bytes, unsigned registers) {
-  uint8_t presented = spectrum->psg.port_a_input;
-  ay38910_init(&spectrum->psg);
-  ay38910_present_port_a(&spectrum->psg, presented);
-  for (unsigned index = 0; index < registers; index++) {
+   ay38910.h settles one, and `selected` written last, which leaves the chip
+   unselected where it was saved so. A CPC's format keeps the chip's latch,
+   and sends its low four bits first; a .z80 keeps the last address the
+   program wrote, which a chip it deselected never latched, and a .szx the
+   register it calls selected, so it is sent once, as it was. */
+static void restore_psg(spectrum_t *spectrum, const uint8_t *registers, unsigned count,
+                        uint8_t selected) {
+  reset_psg(spectrum);
+  for (unsigned index = 0; index < count; index++) {
     ay38910_access(&spectrum->psg, AY38910_SELECT, (uint8_t)index);
-    ay38910_access(&spectrum->psg, AY38910_WRITE, bytes[ADDITIONAL_AT_PSG_REGISTERS + index]);
+    ay38910_access(&spectrum->psg, AY38910_WRITE, registers[index]);
   }
   ay38910_settle_envelope(&spectrum->psg);
-  ay38910_access(&spectrum->psg, AY38910_SELECT, bytes[ADDITIONAL_AT_PSG_SELECTED]);
+  ay38910_access(&spectrum->psg, AY38910_SELECT, selected);
 }
 
 static bool load_version_1(spectrum_t *spectrum, const uint8_t *bytes, size_t length, uint8_t flags,
@@ -677,7 +682,8 @@ static bool load_versions_2_and_3(spectrum_t *spectrum, const uint8_t *bytes, si
   if (memory == HOLDS_128K) {
     /* The register's six bits; a byte's top two reach nothing (spectrum.h). */
     spectrum->bank_register = bytes[ADDITIONAL_AT_BANK_REGISTER] & 0x3F;
-    restore_psg(spectrum, bytes, additional == 21 ? 14 : 16);
+    restore_psg(spectrum, bytes + ADDITIONAL_AT_PSG_REGISTERS, additional == 21 ? 14 : 16,
+                bytes[ADDITIONAL_AT_PSG_SELECTED]);
   }
   return true;
 }
@@ -698,6 +704,441 @@ bool spectrum_snapshot_load_z80(spectrum_t *spectrum, const uint8_t *bytes, size
   return read16(bytes, V1_AT_PC) != 0
              ? load_version_1(spectrum, bytes, length, flags, problem)
              : load_versions_2_and_3(spectrum, bytes, length, flags, problem);
+}
+
+/* The .szx format (spectrum_snapshot.h): an eight-byte header, then blocks,
+   each a four-byte id, a four-byte length and that many bytes; the offsets
+   of a block's fields count from after its own header. */
+#define SZX_HEADER_SIZE 8
+#define SZX_AT_MAJOR 4
+#define SZX_AT_MINOR 5
+#define SZX_AT_MACHINE 6
+#define SZX_MAJOR 1
+#define SZX_MEMPTR_MINOR 4
+#define SZX_BLOCK_HEADER_SIZE 8
+
+#define Z80R_SIZE 37
+#define Z80R_AT_AF 0
+#define Z80R_AT_BC 2
+#define Z80R_AT_DE 4
+#define Z80R_AT_HL 6
+#define Z80R_AT_SHADOW_AF 8
+#define Z80R_AT_SHADOW_BC 10
+#define Z80R_AT_SHADOW_DE 12
+#define Z80R_AT_SHADOW_HL 14
+#define Z80R_AT_IX 16
+#define Z80R_AT_IY 18
+#define Z80R_AT_SP 20
+#define Z80R_AT_PC 22
+#define Z80R_AT_I 24
+#define Z80R_AT_R 25
+#define Z80R_AT_IFF1 26
+#define Z80R_AT_IFF2 27
+#define Z80R_AT_INTERRUPT_MODE 28
+#define Z80R_AT_CYCLES 29
+#define Z80R_AT_FLAGS 34
+#define Z80R_AT_MEMPTR 35
+#define Z80R_SUPPRESS_INTERRUPTS 0x01
+#define Z80R_HALTED 0x02
+#define Z80R_FLAGS_SET 0x04
+
+#define SPCR_SIZE 8
+#define SPCR_AT_BORDER 0
+#define SPCR_AT_BANK_REGISTER 1
+#define SPCR_AT_PORT_FE 3
+#define PORT_FE_SOUND_BITS 0x18 /* MIC and EAR, the bits the field promises */
+
+#define AY_SIZE 18
+#define AY_AT_SELECTED 1
+#define AY_AT_REGISTERS 2
+
+#define RAMP_AT_FLAGS 0
+#define RAMP_AT_PAGE 2
+#define RAMP_AT_DATA 3
+#define RAMP_COMPRESSED 0x0001
+
+#define HALT_OPCODE 0x76
+
+/* The name JSpeccy writes at the start of its creator's block, "JSpeccy
+   v0.95" in its SnapshotSZX.java. */
+#define JSPECCY_LENGTH 7
+
+static const char *szx_machine(uint8_t id, holding *memory) {
+  switch (id) {
+    case 0:
+      *memory = HOLDS_16K;
+      return NULL;
+    case 1:
+      *memory = HOLDS_48K;
+      return NULL;
+    case 2:
+    case 3:
+      *memory = HOLDS_128K;
+      return NULL;
+    case 4:
+    case 5:
+    case 6:
+      return "is a snapshot of a +2A, a +3 or a +3e, which page their memory as no machine here "
+             "does";
+    case 7:
+    case 13:
+    case 14:
+      return "is a snapshot of a Pentagon, a machine not built here";
+    case 8:
+    case 9:
+    case 12:
+      return "is a snapshot of a Timex, a machine not built here";
+    case 10:
+      return "is a snapshot of a Scorpion, a machine not built here";
+    case 11:
+      return "is a snapshot of a ZX Spectrum SE, a machine not built here";
+    case 15:
+      return "is a snapshot of an NTSC 48K, whose frame is not the 48K's here";
+    case 16:
+      return "is a snapshot of a 128Ke, a machine not built here";
+    default:
+      return "names a machine the format does not define";
+  }
+}
+
+/* The blocks that say hardware no machine here has was in use: an
+   interface's ROM or RAM paged in, or ULAplus's palette on. Each says so in
+   its byte at `at`, which then differs from `idle` under `mask`: the first
+   byte of a field of flags, a flag of its own, a register, or a byte naming
+   the page paged in. Each id is a string with room for its terminator,
+   which ids of three letters end in. */
+static const struct {
+  char id[5];
+  uint8_t at;
+  uint8_t mask;
+  uint8_t idle;
+  const char *refusal;
+} in_use[] = {
+    {"IF1", 0, 0x04, 0x00, "has the Interface 1's ROM paged in, and no interface is built here"},
+    {"MFCE", 1, 0x01, 0x00, "has the Multiface paged in, and no interface is built here"},
+    {"B128", 0, 0x04, 0x00, "has the Beta 128's ROM paged in, and no interface is built here"},
+    {"PLSD", 0, 0x01, 0x00, "has the +D's ROM paged in, and no interface is built here"},
+    {"OPUS", 0, 0x01, 0x00, "has the Opus Discovery paged in, and no interface is built here"},
+    {"SNET", 0, 0x01, 0x00, "has the Spectranet paged in, and no interface is built here"},
+    {"USPE", 0, 0xFF, 0x00, "has the Currah µSpeech paged in, and no interface is built here"},
+    {"LEC", 0, 0x01, 0x00, "has the LEC extension's RAM paged in, and no interface is built here"},
+    {"ZXAT", 7, 0xFF, 0xFF, "has the ZXATASP's RAM paged in, and no interface is built here"},
+    {"ZXCF", 2, 0x80, 0x80, "has the ZXCF's memory paged in, and no interface is built here"},
+    {"DIDE", 0, 0x02, 0x00, "has the DivIDE's memory paged in, and no interface is built here"},
+    {"DMMC", 0, 0x02, 0x00, "has the DivMMC's memory paged in, and no interface is built here"},
+    {"PLTT", 0, 0x01, 0x00, "has ULAplus's palette on, which this machine's ULA has not got"},
+};
+
+static uint32_t read32(const uint8_t *bytes, size_t at) {
+  return (uint32_t)bytes[at] | (uint32_t)bytes[at + 1] << 8 | (uint32_t)bytes[at + 2] << 16 |
+         (uint32_t)bytes[at + 3] << 24;
+}
+
+typedef struct {
+  const uint8_t *registers;
+  const uint8_t *ula;
+  const uint8_t *psg;
+  bool by_jspeccy;
+} szx_blocks;
+
+/* Where a block of registers is kept once found, and the size the format
+   gives it; NULL for a block of any other kind. */
+static const uint8_t **register_block(const uint8_t *id, szx_blocks *found, uint32_t *size) {
+  if (memcmp(id, "Z80R", 4) == 0) {
+    *size = Z80R_SIZE;
+    return &found->registers;
+  }
+  if (memcmp(id, "SPCR", 4) == 0) {
+    *size = SPCR_SIZE;
+    return &found->ula;
+  }
+  if (memcmp(id, "AY\0\0", 4) == 0) {
+    *size = AY_SIZE;
+    return &found->psg;
+  }
+  return NULL;
+}
+
+/* The refusal a block carries, if it says hardware no machine here has was
+   in use. */
+static const char *hardware_in_use(const uint8_t *id, const uint8_t *data, uint32_t size) {
+  for (size_t index = 0; index < sizeof in_use / sizeof in_use[0]; index++) {
+    if (memcmp(id, in_use[index].id, 4) != 0) {
+      continue;
+    }
+    if (size <= in_use[index].at) {
+      return "holds a block too short to say whether its hardware was in use";
+    }
+    return (data[in_use[index].at] & in_use[index].mask) != in_use[index].idle
+               ? in_use[index].refusal
+               : NULL;
+  }
+  return NULL;
+}
+
+/* Every block but the pages: the ones read here once each and of their
+   size, and none saying the machine was taken with hardware it has not got.
+   Blocks of any other kind are passed over, as the format asks. */
+static const char *szx_find(const uint8_t *bytes, size_t length, szx_blocks *found) {
+  memset(found, 0, sizeof *found);
+  size_t at = SZX_HEADER_SIZE;
+  while (at < length) {
+    if (length - at < SZX_BLOCK_HEADER_SIZE) {
+      return "ends inside the header of a block";
+    }
+    const uint8_t *id = bytes + at;
+    uint32_t size = read32(bytes, at + 4);
+    const uint8_t *data = bytes + at + SZX_BLOCK_HEADER_SIZE;
+    if (length - at - SZX_BLOCK_HEADER_SIZE < size) {
+      return "has a block that runs past the end of the file";
+    }
+    at += SZX_BLOCK_HEADER_SIZE + (size_t)size;
+    uint32_t wanted = 0;
+    const uint8_t **slot = register_block(id, found, &wanted);
+    if (slot != NULL) {
+      if (*slot != NULL) {
+        return "holds one of its blocks of registers twice";
+      }
+      if (size != wanted) {
+        return "holds a block of registers of a size the format does not give it";
+      }
+      *slot = data;
+    } else if (memcmp(id, "CRTR", 4) == 0) {
+      found->by_jspeccy = size >= JSPECCY_LENGTH && memcmp(data, "JSpeccy", JSPECCY_LENGTH) == 0;
+    } else if (memcmp(id, "ROM\0", 4) == 0) {
+      return "was taken with a ROM of its own, which this machine has not got";
+    } else if (memcmp(id, "IF2R", 4) == 0) {
+      return "was taken with an Interface II cartridge in, whose ROM stands in for the machine's";
+    } else {
+      const char *refusal = hardware_in_use(id, data, size);
+      if (refusal != NULL) {
+        return refusal;
+      }
+    }
+  }
+  if (found->registers == NULL) {
+    return "lacks the processor's registers, which every zx-state file holds";
+  }
+  if (found->ula == NULL) {
+    return "lacks the ULA's registers, which every zx-state file holds";
+  }
+  return NULL;
+}
+
+/* A .szx numbers a 48K's pages as a 128K's banks: 5, 2 and 0 for 0x4000,
+   0x8000 and 0xC000, and a 16K has page 5 alone. */
+static unsigned szx_pages_written(holding memory) {
+  switch (memory) {
+    case HOLDS_16K:
+      return 1U << 5;
+    case HOLDS_48K:
+      return 1U << 5 | 1U << 2 | 1U << 0;
+    case HOLDS_128K:
+      return 0xFFU;
+  }
+  return 0;
+}
+
+static uint8_t *szx_page_in_ram(const spectrum_t *spectrum, holding memory, unsigned page) {
+  if (memory == HOLDS_128K) {
+    return bank(spectrum, page);
+  }
+  return spectrum->ram + (size_t)(page == 5 ? 0 : page == 2 ? 1 : 2) * SPECTRUM_BANK_SIZE;
+}
+
+/* A byte of the machine the file describes, at an address: in a page the
+   file holds, which `page` names (or -1 for ROM), or in the machine's ROM. */
+typedef struct {
+  int page;
+  uint16_t offset;
+  int value; /* -1 while unknown: in a page not yet expanded, or no RAM */
+} probe;
+
+static probe szx_probe(const spectrum_t *spectrum, holding memory, uint8_t bank_register,
+                       uint16_t address) {
+  probe found = {.page = -1, .offset = (uint16_t)(address & (SPECTRUM_BANK_SIZE - 1)), .value = -1};
+  if (address < SPECTRUM_RAM_BASE) {
+    size_t rom =
+        memory == HOLDS_128K && (bank_register & SPECTRUM_BANK_ROM) != 0 ? SPECTRUM_BANK_SIZE : 0;
+    found.value = spectrum->rom[rom + address];
+    return found;
+  }
+  if (address < 0x8000) {
+    found.page = 5;
+  } else if (address < 0xC000) {
+    found.page = 2;
+  } else {
+    found.page = memory == HOLDS_128K ? bank_register & SPECTRUM_BANK_PAGE : 0;
+  }
+  return found;
+}
+
+/* Every page: each the machine is written with, once, none it is not, and
+   each one page exactly. Without a machine, each compressed page is checked
+   by expanding it into `scratch`, and the probes take their bytes from the
+   pages they lie in; given one, each page is written into its RAM. */
+static const char *szx_pages(const uint8_t *bytes, size_t length, holding memory,
+                             spectrum_t *spectrum, uint8_t *scratch, probe *probes,
+                             unsigned probe_count) {
+  unsigned seen = 0;
+  size_t at = SZX_HEADER_SIZE;
+  while (at < length) {
+    const uint8_t *id = bytes + at;
+    uint32_t size = read32(bytes, at + 4);
+    const uint8_t *data = bytes + at + SZX_BLOCK_HEADER_SIZE;
+    at += SZX_BLOCK_HEADER_SIZE + (size_t)size;
+    if (memcmp(id, "RAMP", 4) != 0) {
+      continue;
+    }
+    if (size < RAMP_AT_DATA) {
+      return "holds a page too short to say which it is";
+    }
+    unsigned page = data[RAMP_AT_PAGE];
+    if (page > 7 || (szx_pages_written(memory) & (1U << page)) == 0) {
+      return "holds a page the machine it describes is not written with";
+    }
+    if ((seen & (1U << page)) != 0) {
+      return "holds the same page twice";
+    }
+    seen |= 1U << page;
+    const uint8_t *stored = data + RAMP_AT_DATA;
+    size_t stored_length = size - RAMP_AT_DATA;
+    bool compressed = (read16(data, RAMP_AT_FLAGS) & RAMP_COMPRESSED) != 0;
+    if (!compressed && stored_length != SPECTRUM_BANK_SIZE) {
+      return "holds an uncompressed page that is not 16K";
+    }
+    uint8_t *destination = spectrum == NULL ? scratch : szx_page_in_ram(spectrum, memory, page);
+    const char *problem = NULL;
+    if (compressed) {
+      if (!inflate_zlib(stored, stored_length, destination, SPECTRUM_BANK_SIZE, &problem)) {
+        return problem;
+      }
+    } else {
+      memcpy(destination, stored, SPECTRUM_BANK_SIZE);
+    }
+    for (unsigned index = 0; index < probe_count; index++) {
+      if (probes[index].page == (int)page) {
+        probes[index].value = destination[probes[index].offset];
+      }
+    }
+  }
+  if ((seen & szx_pages_written(memory)) != szx_pages_written(memory)) {
+    return "lacks a page of the machine's memory";
+  }
+  return NULL;
+}
+
+bool spectrum_snapshot_load_szx(spectrum_t *spectrum, const uint8_t *bytes, size_t length,
+                                uint8_t *scratch, const char **problem) {
+  if (length < SZX_HEADER_SIZE) {
+    *problem = "is shorter than the format's eight-byte header";
+    return false;
+  }
+  if (memcmp(bytes, "ZXST", 4) != 0) {
+    *problem = "does not begin with ZXST, as every zx-state file does";
+    return false;
+  }
+  if (bytes[SZX_AT_MAJOR] != SZX_MAJOR) {
+    *problem = "is of a major version of the format this reader does not know";
+    return false;
+  }
+  holding memory;
+  const char *refusal = szx_machine(bytes[SZX_AT_MACHINE], &memory);
+  if (refusal == NULL) {
+    refusal = misfit(spectrum, memory);
+  }
+  szx_blocks found;
+  if (refusal == NULL) {
+    refusal = szx_find(bytes, length, &found);
+  }
+  if (refusal != NULL) {
+    *problem = refusal;
+    return false;
+  }
+  const uint8_t *registers = found.registers;
+  uint8_t flags = registers[Z80R_AT_FLAGS];
+  if (registers[Z80R_AT_INTERRUPT_MODE] > 2) {
+    *problem = INTERRUPT_MODE_REFUSAL;
+    return false;
+  }
+  if ((flags & Z80R_HALTED) != 0 && (flags & Z80R_SUPPRESS_INTERRUPTS) != 0) {
+    *problem = "says the processor is halted and refusing interrupts, which the format keeps apart";
+    return false;
+  }
+  /* A halted processor's program counter is on its HALT in some writers'
+     files and past it in others'; the bytes at it and before it say which,
+     and the creator where they cannot (spectrum_snapshot.h). */
+  uint8_t bank_register = memory == HOLDS_128K ? found.ula[SPCR_AT_BANK_REGISTER] & 0x3F : 0x00;
+  uint16_t pc = read16(registers, Z80R_AT_PC);
+  probe probes[2] = {szx_probe(spectrum, memory, bank_register, pc),
+                     szx_probe(spectrum, memory, bank_register, (uint16_t)(pc - 1))};
+  refusal = szx_pages(bytes, length, memory, NULL, scratch, probes, 2);
+  if (refusal != NULL) {
+    *problem = refusal;
+    return false;
+  }
+  bool halted = (flags & Z80R_HALTED) != 0;
+  bool on_halt = probes[0].value == HALT_OPCODE && !found.by_jspeccy;
+  if (halted && !on_halt && probes[1].value != HALT_OPCODE) {
+    *problem = found.by_jspeccy
+                   ? "says the processor is halted, and no HALT stands before its program counter"
+                   : "says the processor is halted, and no HALT stands at its program counter or "
+                     "the byte before";
+    return false;
+  }
+
+  uint32_t frame = spectrum->ula.frame.ticks_per_frame;
+  uint32_t cycles = read32(registers, Z80R_AT_CYCLES);
+  begin_frame(spectrum, cycles < frame ? (cycles + 1) % frame : 0);
+  z80_t *cpu = &spectrum->cpu;
+  uint16_t af = read16(registers, Z80R_AT_AF);
+  uint16_t bc = read16(registers, Z80R_AT_BC);
+  uint16_t de = read16(registers, Z80R_AT_DE);
+  uint16_t hl = read16(registers, Z80R_AT_HL);
+  uint16_t ix = read16(registers, Z80R_AT_IX);
+  uint16_t iy = read16(registers, Z80R_AT_IY);
+  cpu->a = (uint8_t)(af >> 8);
+  cpu->f = (uint8_t)af;
+  cpu->b = (uint8_t)(bc >> 8);
+  cpu->c = (uint8_t)bc;
+  cpu->d = (uint8_t)(de >> 8);
+  cpu->e = (uint8_t)de;
+  cpu->h = (uint8_t)(hl >> 8);
+  cpu->l = (uint8_t)hl;
+  cpu->ixh = (uint8_t)(ix >> 8);
+  cpu->ixl = (uint8_t)ix;
+  cpu->iyh = (uint8_t)(iy >> 8);
+  cpu->iyl = (uint8_t)iy;
+  cpu->af_ = read16(registers, Z80R_AT_SHADOW_AF);
+  cpu->bc_ = read16(registers, Z80R_AT_SHADOW_BC);
+  cpu->de_ = read16(registers, Z80R_AT_SHADOW_DE);
+  cpu->hl_ = read16(registers, Z80R_AT_SHADOW_HL);
+  cpu->sp = read16(registers, Z80R_AT_SP);
+  cpu->i = registers[Z80R_AT_I];
+  cpu->r = registers[Z80R_AT_R];
+  cpu->iff1 = registers[Z80R_AT_IFF1] != 0;
+  cpu->iff2 = registers[Z80R_AT_IFF2] != 0;
+  cpu->im = registers[Z80R_AT_INTERRUPT_MODE];
+  if (bytes[SZX_AT_MINOR] >= SZX_MEMPTR_MINOR) {
+    cpu->wz = read16(registers, Z80R_AT_MEMPTR);
+  }
+  cpu->ei = (flags & Z80R_SUPPRESS_INTERRUPTS) != 0;
+  cpu->q = (flags & Z80R_FLAGS_SET) != 0 ? cpu->f : 0;
+  cpu->halted = halted;
+  cpu->pc = halted && on_halt ? (uint16_t)(pc + 1) : pc;
+
+  szx_pages(bytes, length, memory, spectrum, scratch, NULL, 0);
+  ula_write(&spectrum->ula, (uint8_t)((found.ula[SPCR_AT_BORDER] & 0x07) |
+                                      (found.ula[SPCR_AT_PORT_FE] & PORT_FE_SOUND_BITS)));
+  if (memory == HOLDS_128K) {
+    spectrum->bank_register = bank_register;
+    if (found.psg != NULL) {
+      restore_psg(spectrum, found.psg + AY_AT_REGISTERS, 16, found.psg[AY_AT_SELECTED]);
+    } else {
+      reset_psg(spectrum);
+    }
+  }
+  return true;
 }
 
 /* Every register the header holds, with the stack pointer given. */

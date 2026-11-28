@@ -237,10 +237,10 @@ static void print_usage(FILE *out) {
   fprintf(out, "usage: emulator boot [options]\n");
   fprintf(out, "       emulator run SNAPSHOT [options]\n\n");
   fprintf(out, "  boot starts a machine from reset; run picks one up from a\n");
-  fprintf(out, "  snapshot: an SNA, or for a Spectrum a .z80 if its name ends\n");
-  fprintf(out, "  in .z80, in either case. Both then run for a number of frames,\n");
-  fprintf(out, "  type what they are told to, and write out what they are asked\n");
-  fprintf(out, "  for.\n\n");
+  fprintf(out, "  snapshot: an SNA, or for a Spectrum a .z80 or a .szx if its\n");
+  fprintf(out, "  name ends so, in either case. Both then run for a number of\n");
+  fprintf(out, "  frames, type what they are told to, and write out what they\n");
+  fprintf(out, "  are asked for.\n\n");
   fprintf(out, "  --machine NAME      which machine to build; there is no default\n");
   for (size_t index = 0; index < machine_count; index++) {
     fprintf(out, "                        %-*s %s\n", (int)longest_machine_name(),
@@ -999,7 +999,7 @@ static bool spectrum_type_text(spectrum_t *spectrum, const char *text) {
 
 /* A Spectrum has no CRTC, no disc and no links to solder, so the options
    that reach those are refused rather than quietly ignored; and an SNA is
-   not written under a name `run` would read back as a .z80. */
+   not written under a name `run` would read back as a .z80 or a .szx. */
 static bool spectrum_refuses(const options_t *options) {
   if (options->crtc_type != NULL) {
     fprintf(stderr, "%s has no CRTC; --crtc-type is for ", options->machine->name);
@@ -1018,8 +1018,9 @@ static bool spectrum_refuses(const options_t *options) {
     fprintf(stderr, "\n");
     return true;
   }
-  if (options->save_path != NULL && has_extension(options->save_path, ".z80")) {
-    fprintf(stderr, "--save writes an SNA, and %s would read %s back as a .z80\n",
+  if (options->save_path != NULL &&
+      (has_extension(options->save_path, ".z80") || has_extension(options->save_path, ".szx"))) {
+    fprintf(stderr, "--save writes an SNA, and %s would read %s back as another format\n",
             options->machine->name, options->save_path);
     return true;
   }
@@ -1133,8 +1134,11 @@ static int run_spectrum(const options_t *options) {
       status = 1;
     } else {
       const char *problem = NULL;
+      static uint8_t scratch[SPECTRUM_SNAPSHOT_SZX_SCRATCH_SIZE];
       bool loaded = has_extension(options->snapshot_path, ".z80")
                         ? spectrum_snapshot_load_z80(spectrum, contents, size, &problem)
+                    : has_extension(options->snapshot_path, ".szx")
+                        ? spectrum_snapshot_load_szx(spectrum, contents, size, scratch, &problem)
                         : spectrum_snapshot_load_sna(spectrum, contents, size, &problem);
       if (!loaded) {
         fprintf(stderr, "%s %s\n", options->snapshot_path, problem);

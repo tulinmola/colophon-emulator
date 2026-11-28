@@ -331,6 +331,24 @@ static bool load_snapshot(spectrum_model model, const char *name) {
   return true;
 }
 
+/* A program released as a .szx snapshot, picked up from it. */
+static bool load_szx(spectrum_model model, const char *name) {
+  static uint8_t scratch[SPECTRUM_SNAPSHOT_SZX_SCRATCH_SIZE];
+  if (!power_on(model)) {
+    return false;
+  }
+  size_t length = 0;
+  if (!read_file(program_directory, name, image, sizeof image, &length, "make programs")) {
+    return false;
+  }
+  const char *problem = NULL;
+  if (!spectrum_snapshot_load_szx(&spectrum, image, length, scratch, &problem)) {
+    TEST_FAIL("%s was refused: %s", name, problem);
+    return false;
+  }
+  return true;
+}
+
 /* Change one of a BASIC program's variables and carry on from a line: BREAK
    into it, which CAPS SHIFT and SPACE together are, and type the LET and the
    GO TO, which the K cursor takes as keywords from L and G. */
@@ -960,6 +978,144 @@ static void a_plus2_refuses_a_plus3s_snapshot(void) {
   TEST_CHECK(problem != NULL && strstr(problem, "+3") != NULL);
 }
 
+/* The 2021-11-26 release's .szx, which resumes at the prompt with the
+   program in memory, as the 2023 release's .z80 does, and prints the same
+   table, photographed on two real 48Ks. */
+static void iff2_bug_from_its_szx_reads_the_same(void) {
+  if (!load_szx(SPECTRUM_48K, "iff2bug-2021.szx") || !type_text("r\n")) {
+    return;
+  }
+  expect_the_iff2_bug_table();
+}
+
+#define FRAMES_TO_RUN_BUTLERS_TESTS 12000
+
+/* The three readings a test prints on one row, "R=6  loop=174  sp=23305",
+   or none. */
+static void butlers_readings(const char *row, long *r, long *loop, long *sp) {
+  const char *loop_at = strstr(row, "loop=");
+  const char *sp_at = strstr(row, "sp=");
+  long readings[3];
+  if (loop_at != NULL && sp_at != NULL && number_after(row, "R=", &readings[0]) &&
+      number_after(loop_at, "loop=", &readings[1]) && number_after(sp_at, "sp=", &readings[2])) {
+    *r = readings[0];
+    *loop = readings[1];
+    *sp = readings[2];
+  }
+}
+
+/* The rows 48 BASIC prints a program's output on, above the two it keeps
+   for messages. */
+#define BASIC_ROWS 22
+
+/* Richard and Tim Butler's 128K timing tests, released as a 128K's .szx,
+   written by SpecEmu in 48 BASIC at the program's own prompt, where ENTER
+   alone runs all of them. Each prints Pass, or Fail and waits for a key;
+   after test 34 the program stops, and CONTINUE runs the two that time
+   ports, after which it says whether any failed (lines 1350 to 5010 of its
+   own BASIC). Three grey +2s, Alford's, Sevillano's and Iborra's, failed
+   none (https://github.com/redcode/ZXSpectrum/wiki/ZX-Spectrum-Timing-Tests-128K). */
+static void butlers_128k_tests_pass_as_on_three_real_plus2s(void) {
+  if (!load_szx(SPECTRUM_PLUS2, "butler128.szx") || !type_text("\n")) {
+    return;
+  }
+  if (!run_until("STOP statement", FRAMES_TO_RUN_BUTLERS_TESTS) || !type_text("c\n")) {
+    return;
+  }
+  run_until("All Tests Complete 100% Pass", FRAMES_TO_RUN_BUTLERS_TESTS);
+}
+
+/* And with the +2 made early, everything a T-state sooner after the
+   interrupt, as the wiki has a toastrack running early where a +2 typically
+   runs late: three toastracks failed tests 4, 17, 18, 26 and 33, all
+   contended, and Alford's two printed these readings, so the tests can tell
+   the one timing from the other. The program stops after test 34, and the
+   two that time ports are not run. */
+static void butlers_128k_tests_fail_an_early_plus2_as_on_two_toastracks(void) {
+  static const struct {
+    long test, r, loop, sp;
+  } toastrack[] = {
+      {4, 6, 174, 23305},   {17, 22, 203, 23335},  {18, 22, 203, 23335},
+      {26, 75, 147, 23345}, {33, 119, 196, 23315},
+  };
+  if (!load_szx(SPECTRUM_PLUS2, "butler128.szx")) {
+    return;
+  }
+  spectrum.ula.frame.first_contended_tick -= 1;
+  ula_seek(&spectrum.ula, spectrum.ula.frame_tick);
+  if (!type_text("\n")) {
+    return;
+  }
+  /* A failed test waits for a key with its prompt the last line printed;
+     the prompt stays on the screen after it, as the next test scrolls on. */
+  size_t failed = 0;
+  char text[ULA_ROWS][ULA_COLUMNS + 1];
+  for (int frames = 0;; frames += FRAMES_BETWEEN_LOOKS) {
+    if (frames >= FRAMES_TO_RUN_BUTLERS_TESTS) {
+      TEST_FAIL("the tests never stopped; the screen reads:");
+      report_screen();
+      return;
+    }
+    run_frames(FRAMES_BETWEEN_LOOKS);
+    if (row_showing("STOP statement") >= 0) {
+      break;
+    }
+    read_screen(text);
+    int last = BASIC_ROWS - 1;
+    while (last > 0 && strspn(text[last], " ") == ULA_COLUMNS) {
+      last--;
+    }
+    if (strstr(text[last], "Press any key for next test") == NULL) {
+      continue;
+    }
+    /* The last test on the screen, and the first readings printed under
+       it, which are the machine's; those it expected follow. */
+    long test = -1;
+    bool contended = false;
+    long r = -1;
+    long loop = -1;
+    long sp = -1;
+    for (int row = 0; row < ULA_ROWS; row++) {
+      long number = 0;
+      if (number_after(text[row], "Test ", &number)) {
+        test = number;
+        contended = strstr(text[row], "{Contended}") != NULL;
+        r = -1;
+      } else if (test >= 0 && r < 0) {
+        butlers_readings(text[row], &r, &loop, &sp);
+      }
+    }
+    TEST_CHECK(contended);
+    if (failed < sizeof toastrack / sizeof toastrack[0]) {
+      TEST_EQUAL(test, toastrack[failed].test);
+      TEST_EQUAL(r, toastrack[failed].r);
+      TEST_EQUAL(loop, toastrack[failed].loop);
+      TEST_EQUAL(sp, toastrack[failed].sp);
+    }
+    failed++;
+    type_key(SPECTRUM_SPACE, KEYBOARD_NO_KEY);
+    run_frames(FRAMES_BETWEEN_LOOKS);
+  }
+  TEST_EQUAL(failed, sizeof toastrack / sizeof toastrack[0]);
+}
+
+/* Weiv's test again, as the .szx it is also released as, which says it is
+   a +3's. */
+static void a_plus2_refuses_a_plus3s_szx(void) {
+  static uint8_t scratch[SPECTRUM_SNAPSHOT_SZX_SCRATCH_SIZE];
+  if (!power_on(SPECTRUM_PLUS2)) {
+    return;
+  }
+  size_t length = 0;
+  if (!read_file(program_directory, "screenswitch.szx", image, sizeof image, &length,
+                 "make programs")) {
+    return;
+  }
+  const char *problem = NULL;
+  TEST_CHECK(!spectrum_snapshot_load_szx(&spectrum, image, length, scratch, &problem));
+  TEST_CHECK(problem != NULL && strstr(problem, "+3") != NULL);
+}
+
 int main(int argc, char **argv) {
   if (argc > 1) {
     rom_directory = argv[1];
@@ -980,5 +1136,9 @@ int main(int argc, char **argv) {
   TEST_RUN(iff2_bug_from_its_snapshot_reads_as_on_two_real_48ks);
   TEST_RUN(iff2_bug_from_its_tape_reads_the_same);
   TEST_RUN(a_plus2_refuses_a_plus3s_snapshot);
+  TEST_RUN(iff2_bug_from_its_szx_reads_the_same);
+  TEST_RUN(butlers_128k_tests_pass_as_on_three_real_plus2s);
+  TEST_RUN(butlers_128k_tests_fail_an_early_plus2_as_on_two_toastracks);
+  TEST_RUN(a_plus2_refuses_a_plus3s_szx);
   return TEST_REPORT("spectrum programs");
 }

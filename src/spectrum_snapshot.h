@@ -1,6 +1,7 @@
 /*
  * spectrum_snapshot.h — the Spectrum's snapshots: the SNA formats, the
- * 48K's and the 128K's, read and written, and the .z80 format, read.
+ * 48K's and the 128K's, read and written, and the .z80 and .szx formats,
+ * read.
  *
  * A snapshot is a machine caught mid-flight: its registers and then its
  * RAM. It carries no ROM, so the caller fits that first and loads the
@@ -182,6 +183,126 @@
  * top here. Wherever the beam starts, the monitor waits for the next frame's
  * sync, and FLASH begins its count.
  *
+ * The .szx format. Jonathan Needle's zx-state, which his Spectaculator
+ * writes, and SpecEmu, Fuse and JSpeccy among others; here it is read and
+ * never written. An eight-byte header — "ZXST", a major and a minor version,
+ * the machine, a byte of flags — is followed by blocks, each a four-byte id,
+ * a length and that many bytes, in any order. A reader is to pass over the
+ * blocks it does not know and to read every minor version of a major it
+ * knows, and this one does: it reads major version 1, and of its blocks the
+ * processor's, the ULA's, the sound chip's and the pages of RAM. The
+ * processor's and the ULA's must each be there once and the sound chip's at
+ * most once, each of exactly the length the format gives it, and a file that
+ * ends inside a block is refused.
+ *
+ * A 48K takes a 48K's file and a 48K with 16K fitted a 16K's; a +2 takes a
+ * 128K's or a +2's. The rest are refused by name: the +2A, the +3 and the
+ * +3e, which page their memory as a +2 cannot; the Pentagons, the Scorpion,
+ * the Timex machines, the SE and the 128Ke; and the NTSC 48K, whose frame is
+ * not the 48K's. The header's one flag says the machine ran "one cycle later
+ * than normal timings", which means something only to an emulator offering
+ * both. Each model here has one timing, and the flag is passed over: the 48K
+ * runs early, so a 48K's or a 16K's file taken with the flag resumes a
+ * T-state off the timing it was taken on, and the +2 late, so a 128K's file
+ * taken without it does, and a +2's file may, which the format does not let
+ * the flag mark and Fuse's library reads as taken on standard timing. A
+ * 128K's file resumes in the +2's revisions of the 128's ROMs, as a .sna or
+ * a .z80 does; the format would have the standard ROMs used where the file
+ * brings none.
+ *
+ * The pages are numbered as a 128K's banks, a 48K's RAM being banks 5, 2 and
+ * 0 from 0x4000 up and a 16K's bank 5 alone. Each page the machine is written
+ * with must be there once, and one it is not written with is refused. A page
+ * is stored raw, exactly 16K of it, or as a zlib stream, which must expand to
+ * exactly 16K (inflate.h). Every page is checked before any is written, the
+ * compressed ones expanded into room the caller gives, so that a file refused
+ * leaves the machine as it was.
+ *
+ * The processor's block holds every register, IFF1 and IFF2 a byte each, the
+ * interrupt mode, and from version 1.4 MEMPTR. Before 1.4 the same two bytes
+ * held others, and though the format asks that its versions not decide how a
+ * file is read, only the version tells the two apart: in an older file MEMPTR
+ * comes back as reset leaves it. A mode above 2, which no instruction sets,
+ * is refused. Three flags follow, in a byte added in version 1.1 and read
+ * here in any version, where Fuse's library reads it from 1.1. The first says
+ * the last instruction was an EI, or a DD or FD prefix the next byte does not
+ * take, or a run of them; either holds off an interrupt for one instruction,
+ * and it is restored as EI's hold, the next byte then run unprefixed, as it
+ * would have been. The second, added in version 1.5, says the last
+ * instruction set the flags, which is what the processor's Q records
+ * (z80.h): Q comes back holding F, or clear. The third says the processor is
+ * halted; with the first, which the format forbids, the file is refused.
+ *
+ * Writers disagree on where a halted processor's program counter stands, and
+ * the format does not say. Fuse keeps it on the HALT and writes it there
+ * (z80.h); JSpeccy keeps it past the HALT, as the processor here does, and
+ * writes it there. The byte at the program counter, read from the file's own
+ * pages or from the ROM its paging selects, says which: a HALT there means the
+ * counter is on it, and it is moved past; otherwise a HALT must stand just
+ * before it, or the file is refused. The bytes cannot settle two HALTs in a
+ * row, a program waiting two frames: a counter on the second is Fuse's machine
+ * halted there or JSpeccy's halted on the first, in the same file. A file
+ * whose creator's block names JSpeccy is read as JSpeccy writes, and any other
+ * as Fuse does. Which way Spectaculator, SpecEmu and ZX Miracle write it no
+ * file at hand shows: none is Spectaculator's, and SpecEmu's three and ZX
+ * Miracle's one are not halted. Any other writer that keeps the counter past
+ * the HALT has a machine halted on the first of two HALTs resume on the
+ * second, a frame short of its wait. Fuse's own library wrote 1050 machines
+ * caught running from the draw from World of Spectrum's archive, 504 of them
+ * halted: 249 with the counter on the HALT, and 255 with it past the HALT and
+ * JSpeccy's creator's block put after. 15 of the 504 had the counter on the
+ * second of two HALTs, read as Fuse writes or as JSpeccy does by whether that
+ * block was there. 189 of the 1050 had Q set, and 711 more were caught just
+ * after an EI. Each came back here as it was caught, and ran in step with the
+ * machine it was taken from for ten frames.
+ *
+ * The count of T-states since the interrupt counts as Fuse's does, one less
+ * than the frame tick here (ula.h), and puts the beam there; a count past the
+ * frame begins it at the top. The byte after it, how long the interrupt has
+ * still to be held, is written at least three ways — two of SpecEmu's three
+ * files hold the interrupt's length less the count, and the third, at a count
+ * of 0, holds 0; Fuse's library writes 48 less the count, and 0 from 48 on;
+ * ZX Miracle's one file fits neither — and it is passed over: the frame tick
+ * says when the interrupt ends.
+ *
+ * The ULA's block holds the border, the bank register, a byte for the second
+ * paging port of a +2A, a +3 or a Scorpion, or for a Pentagon 1024's, passed
+ * over, and the last write to port 0xFE, of which "Only bits 3 and 4 (the MIC
+ * and EAR bits) are guaranteed to be valid", and only they are taken. A +2
+ * takes the bank register's six bits, lock and all, and its sound chip's
+ * registers through the chip's own bus, as from a .z80; a file without the
+ * sound chip's block leaves the chip as reset does. A 48K has no chip to give
+ * that block to, and passes it over.
+ *
+ * A file taken with a ROM of its own, or with an Interface II cartridge's in
+ * place of the machine's, was running a ROM no machine here has, and is
+ * refused. So is one taken with an interface's ROM or RAM paged in, since no
+ * interface is built here: the Interface 1's, the Multiface's, the Beta
+ * 128's, the +D's, the Opus Discovery's, the Spectranet's, the Currah
+ * µSpeech's or the LEC extension's, each by its block's paged flag; the
+ * ZXATASP's, whose block names the page it has at 0x0000, or 255 for none;
+ * the ZXCF's, which Fuse pages in while bit 7 of its memory control register
+ * is clear; and the DivIDE's and the DivMMC's, by the paged flag of the
+ * blocks Fuse's library adds for them. So is one taken with ULAplus's palette
+ * on, in the block Fuse's library and SpecEmu write for it, which the
+ * zx-state description lacks: it was drawing in colours no ULA here has. One
+ * taken with its interface paged out runs here as on the bare machine. Most
+ * of these interfaces page themselves in when the processor fetches from
+ * addresses of their own — the +D and the Opus Discovery inside every
+ * interrupt in mode 1, and the DivIDE and the DivMMC there too with their
+ * automatic paging on — and the µSpeech turns over at every fetch from
+ * 0x0038; where the machine the file was taken on ran the interface's code,
+ * this one runs the ROM's. The rest — the keyboard, the joysticks, a tape,
+ * the printer, the creator's name but for the use above, and the hardware of
+ * other machines — change nothing.
+ *
+ * Fuse's library wrote 763 files from the .z80 files of the draw, and reads
+ * the 753 that this reader takes as it does: every register, every page, the
+ * bank register, the sound chip and the beam. MEMPTR and the three flags are
+ * clear in all of them, which the round trip above grades instead. Of the
+ * other ten, eight are Pentagons', one a +2A's, and one names interrupt mode
+ * 3.
+ *
  * Sources:
  * - "Emulator file formats" (World of Spectrum FAQ),
  *   https://worldofspectrum.org/faq/reference/formats.htm — the header field
@@ -239,13 +360,62 @@
  *   * quarter_tstates - ( extra_header[23] + extra_header[24] * 0x100 + 1
  *   )", "correct, even if it does disagree with Z80 v3.05's `z80dump'",
  *   which is the reading here; and that bit 7 is Spectaculator's. Its
- *   snap_accessors.txt gives the T-state a snapshot without a count gets,
- *   "libspectrum_dword tstates 0 69664".
+ *   snap_accessors.txt,
+ *   https://sourceforge.net/p/fuse-emulator/libspectrum/ci/7a7ed3e12709f5cb8643c7b593866746570422fa/tree/snap_accessors.txt,
+ *   gives the T-state a snapshot without a count gets, "libspectrum_dword
+ *   tstates 0 69664".
  * - World of Spectrum's archive, its June 2017 mirror,
  *   https://archive.org/details/World_of_Spectrum_June_2017_Mirror — the
  *   773 files of 400 games and 100 utilities drawn at random and of every
  *   demo, one of them a macOS fork and no snapshot, for what the format's
  *   writers put in it.
+ * - Jonathan Needle, "The zx-state File Format 1.5",
+ *   https://www.spectaculator.com/docs/zx-state/intro.html — the header and
+ *   its machines (header.html), ZXSTMF_ALTERNATETIMINGS and "one cycle later
+ *   than normal timings"; that "Any unrecognised blocks should be skipped"
+ *   and that a reader must read "future versions of this file format that
+ *   have the same major version number", and "Do not use the
+ *   chMajorVersion and chMinorVersion values to decide on parsing
+ *   strategies" (basic_info.html); the processor's block, its flags and
+ *   MEMPTR (z80regs.html); the ULA's (specregs.html); the sound chip's
+ *   (ay.html); the pages, their numbers per machine and their zlib
+ *   compression (rampage.html); the custom ROM and, where a file brings
+ *   none, "the standard UK ROMs should be used" (custom_rom.html);
+ *   the cartridge (if2rom.html); each interface's paged flag
+ *   (interface1.html, multiface.html, beta128.html, plusd.html, opus.html,
+ *   spectranet.html, uspeech.html, lec.html), and the ZXATASP's "RAM page
+ *   currently paged into $0000 - $3fff, or 255 if no paging is currently
+ *   active" (atasp.html); and the creator's block (creator.html).
+ * - libspectrum's szx.c, Fuse's reader and writer,
+ *   https://sourceforge.net/p/fuse-emulator/libspectrum/ci/7a7ed3e12709f5cb8643c7b593866746570422fa/tree/szx.c
+ *   — the program counter and the halted flag written as the processor holds
+ *   them; the flags read from version 1.1 and MEMPTR from 1.4, the version
+ *   deciding; "Number of tstates remaining in which an interrupt can occur",
+ *   written as 48 less the count below 48 and 0 after; and the blocks it adds
+ *   to the format, DIDE and DMMC with ZXSTDIVIDE_PAGED and ZXSTDIVMMC_PAGED,
+ *   2, and PLTT with ZXSTPALETTE_ENABLED, 1.
+ * - Fuse's zxcf.c,
+ *   https://sourceforge.net/p/fuse-emulator/fuse/ci/d320484107dc66c7d47bec2adc0537ae7e1d74e7/tree/peripherals/ide/zxcf.c
+ *   — "machine_current->ram.romcs = ( data & 0x80 ) ? 0 : 1;": the ZXCF's
+ *   memory paged in while bit 7 of its memory control register is clear.
+ * - Fuse's z80_ops.c, at the same commit,
+ *   https://sourceforge.net/p/fuse-emulator/fuse/ci/d320484107dc66c7d47bec2adc0537ae7e1d74e7/tree/z80/z80_ops.c
+ *   — the fetches that page an interface in or turn it over, among them
+ *   "if( PC == 0x0008 || PC == 0x1708 )" for the Interface 1, "( PC ==
+ *   0x003a" for the +D, "PC == 0x0008 || PC == 0x0048 || PC == 0x1708" for
+ *   the Opus Discovery, "if( PC == 0x0038 )" for the µSpeech, and 0x0038 for
+ *   the DivIDE and the DivMMC; 0x003A and 0x0048 lie in the 48K ROM's
+ *   interrupt routine, which passes through both at every interrupt in mode
+ *   1, its JR NZ at 0x0043 reaching 0x0048 either way.
+ * - JSpeccy's SnapshotSZX.java and Z80.java,
+ *   https://github.com/jsanchezv/JSpeccy/blob/e66e6b36f58e1598430f70855662af46db5e61fa/src/main/java/
+ *   — the creator's block it writes, "JSpeccy v0.95", and a HALT that sets
+ *   the processor halted and leaves its program counter past it.
+ * - The .szx files of the zxe.io depot, https://zxe.io/depot/software/ZX%20Spectrum
+ *   — Butler's 128K timing tests, Woodmass's Float128K and IFF2 Bug, and
+ *   Weiv's screen switching test, written by SpecEmu and ZX Miracle, for the
+ *   byte after the count, the halted flag none of them sets, and the
+ *   palette's block SpecEmu writes.
  */
 #ifndef COLOPHON_SPECTRUM_SNAPSHOT_H
 #define COLOPHON_SPECTRUM_SNAPSHOT_H
@@ -284,6 +454,16 @@ bool spectrum_snapshot_load_sna(spectrum_t *spectrum, const uint8_t *bytes, size
  * it was. */
 bool spectrum_snapshot_load_z80(spectrum_t *spectrum, const uint8_t *bytes, size_t length,
                                 const char **problem);
+
+/* The room spectrum_snapshot_load_szx is given to check a compressed page
+ * in before it writes anything. */
+#define SPECTRUM_SNAPSHOT_SZX_SCRATCH_SIZE SPECTRUM_BANK_SIZE
+
+/* Restore a machine from a .szx file, refusing one as the other readers do.
+ * `scratch` is SPECTRUM_SNAPSHOT_SZX_SCRATCH_SIZE bytes the caller gives,
+ * which the reader uses as it likes and leaves unspecified. */
+bool spectrum_snapshot_load_szx(spectrum_t *spectrum, const uint8_t *bytes, size_t length,
+                                uint8_t *scratch, const char **problem);
 
 /* Write a machine as an SNA snapshot in its model's format; `capacity` must
  * be at least the size above. The processor must be between instructions.

@@ -694,13 +694,70 @@ static void a_z80_is_read_by_its_name(void) {
   const char *save_as_z80[] = {"boot", "--machine", "spectrum48", "--save", saved_as_z80, NULL};
   char reason[1200];
   snprintf(reason, sizeof reason,
-           "--save writes an SNA, and spectrum48 would read %s back as a .z80", saved_as_z80);
+           "--save writes an SNA, and spectrum48 would read %s back as another format",
+           saved_as_z80);
   refused_saying(save_as_z80, reason);
   TEST_CHECK(!file_exists("saved.Z80"));
   const char *cpc_save_as_z80[] = {"boot", "--machine", "cpc6128",    "--frames",
                                    "1",    "--save",    saved_as_z80, NULL};
   TEST_CHECK(exits_with("cpcz80", cpc_save_as_z80, 0));
   TEST_CHECK(file_exists("saved.Z80"));
+}
+
+/* And as a .szx (the zx-state format 1.5, Jonathan Needle): the header,
+   the processor's block with the program counter at &C000 and interrupts
+   off, the ULA's, and the 48K's three pages stored raw, page 0 at &C000
+   holding the same loop. */
+static void an_szx_is_read_by_its_name(void) {
+  static uint8_t file[8 + 8 + 37 + 8 + 8 + 3 * (8 + 3 + 0x4000)];
+  memset(file, 0, sizeof file);
+  memcpy(file, "ZXST\x01\x05\x01\x00", 8);
+  size_t at = 8;
+  memcpy(file + at, "Z80R\x25\x00\x00\x00", 8);
+  file[at + 8 + 20] = 0x00; /* SP &BF00 */
+  file[at + 8 + 21] = 0xBF;
+  file[at + 8 + 22] = 0x00; /* PC &C000 */
+  file[at + 8 + 23] = 0xC0;
+  file[at + 8 + 28] = 0x01; /* interrupt mode 1 */
+  at += 8 + 37;
+  memcpy(file + at, "SPCR\x08\x00\x00\x00", 8);
+  at += 8 + 8;
+  static const uint8_t pages[3] = {5, 2, 0};
+  for (size_t index = 0; index < 3; index++) {
+    memcpy(file + at, "RAMP\x03\x40\x00\x00", 8);
+    file[at + 8 + 2] = pages[index];
+    for (size_t offset = 0; offset < 0x4000; offset++) {
+      file[at + 11 + offset] = (uint8_t)((index * 0x4000 + offset) % 249);
+    }
+    at += 8 + 3 + 0x4000;
+  }
+  file[at - 0x4000] = 0x18; /* JR -2, at &C000 */
+  file[at - 0x4000 + 1] = 0xFE;
+  if (!write_file("GAME.SZX", file, sizeof file)) {
+    TEST_FAIL("could not write the snapshot");
+    return;
+  }
+  char szx[1024];
+  path_to(szx, sizeof szx, "GAME.SZX");
+  const char *as_szx[] = {"run", szx, "--machine", "spectrum48", "--frames", "1", NULL};
+  TEST_CHECK(exits_with("fromszx", as_szx, 0));
+  uint8_t ram[0x40];
+  if (snapshot_bytes("fromszx.sna", SPECTRUM_48K_SNAPSHOT, SPECTRUM_HEADER + 0x1000, ram,
+                     sizeof ram)) {
+    for (size_t offset = 0; offset < sizeof ram; offset++) {
+      TEST_EQUAL(ram[offset], (0x1000 + offset) % 249);
+    }
+  }
+  char saved_as_szx[1024];
+  path_to(saved_as_szx, sizeof saved_as_szx, "saved.szx");
+  remove_file("saved.szx");
+  const char *save_as_szx[] = {"boot", "--machine", "spectrumplus2", "--save", saved_as_szx, NULL};
+  char reason[1200];
+  snprintf(reason, sizeof reason,
+           "--save writes an SNA, and spectrumplus2 would read %s back as another format",
+           saved_as_szx);
+  refused_saying(save_as_szx, reason);
+  TEST_CHECK(!file_exists("saved.szx"));
 }
 
 /* Each escape for a Spectrum's key that prints nothing holds it down with
@@ -791,6 +848,7 @@ int main(int argc, char **argv) {
   TEST_RUN(run_builds_the_type_named);
   TEST_RUN(a_plus2_pages_in_its_second_image);
   TEST_RUN(a_z80_is_read_by_its_name);
+  TEST_RUN(an_szx_is_read_by_its_name);
   TEST_RUN(each_spectrum_escape_holds_its_key_with_caps_shift);
   TEST_RUN(each_cpc_cursor_escape_presses_its_key);
   return TEST_REPORT("command line");
