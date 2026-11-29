@@ -110,6 +110,10 @@ static uint8_t joystick_pulls(const spectrum_t *spectrum, uint16_t port) {
   return pulled;
 }
 
+static bool ear_level(const spectrum_t *spectrum) {
+  return spectrum->tape != NULL ? tape_level(spectrum->tape) : spectrum->ear;
+}
+
 /* Every zero in the top half of the address selects a half-row, and the
    selected ones are wire-ANDed together — so an address with several bits
    low reads several half-rows at once, and one with none reads no keys.
@@ -120,8 +124,7 @@ static uint8_t joystick_pulls(const spectrum_t *spectrum, uint16_t port) {
    difference misattributed, because what the issues differ over is bit 6 —
    how much of a write to port &FE comes back on a read — and we follow the
    reference. A +2 is taken to read the same, for want of a source on one.
-   Bit 6 is the EAR socket, which is spectrum_t's `ear` here and hears
-   nothing this machine writes. */
+   Bit 6 is the tape's line, which hears nothing this machine writes. */
 static uint8_t read_keyboard(const spectrum_t *spectrum, uint16_t port) {
   uint8_t keys = 0x1F;
   for (uint8_t half_row = 0; half_row < SPECTRUM_HALF_ROWS; half_row++) {
@@ -129,8 +132,7 @@ static uint8_t read_keyboard(const spectrum_t *spectrum, uint16_t port) {
       keys &= keyboard_line(&spectrum->keyboard, half_row);
     }
   }
-  bool ear = spectrum->tape != NULL ? tape_level(spectrum->tape) : spectrum->ear;
-  return (uint8_t)(keys | 0xA0 | (ear ? 0x40 : 0x00));
+  return (uint8_t)(keys | 0xA0 | (ear_level(spectrum) ? 0x40 : 0x00));
 }
 
 /* The ULA answers every port with A0 low, on both models. */
@@ -545,14 +547,24 @@ static const uint16_t base_current[16] = {
 
 /* The MC1376's audio input, pin 5, is fed GI SOUND through 18K and the
    ULA's MIC and EAR pins through 68K each, so into no current it stands at
-   their
-   three voltages, each weighed by its resistor's conductance: 68, 18 and 18
-   parts in 104. The EAR pin is the tape's way in, held at nothing by 390R
-   to ground while no tape plays. */
+   their three voltages, each weighed by its resistor's conductance: 68, 18
+   and 18 parts in 104. */
 #define GI_SOUND_PARTS 68
 #define MIC_PARTS 18
 #define EAR_PARTS 18
-#define EAR_WITHOUT_A_TAPE 0
+
+/* The EAR pin, in tenths of a millivolt, while the deck's line is high and
+   while it is low. The deck drives the line from one section of an LA6324
+   behind a one-transistor preamplifier (the service manual's tape
+   interface, spectrum.h), at a gain the drawn values work out at some 73dB
+   at a tape's frequencies, which clips a recording into a near square
+   between the op-amp's limits, 0V and 1.5V below its supply (its
+   datasheet). The deck's VCC is taken at 4.8V, the board's 5V less what
+   R306, 56R, drops at the deck's few milliamps, so the line stands at 3.3V
+   high and at nothing low; R47, 680R, and R102, 390R, put 390/1070 of it on
+   the pin, which is taken to draw no current. */
+#define EAR_WHILE_HIGH 12028
+#define EAR_WHILE_LOW 0
 
 static uint16_t television(const spectrum_t *spectrum) {
   uint32_t current = 0;
@@ -564,7 +576,7 @@ static uint16_t television(const spectrum_t *spectrum) {
   uint32_t gi_sound = GI_SOUND_RESTS - fall;
   uint32_t parts = GI_SOUND_PARTS + MIC_PARTS + EAR_PARTS;
   uint32_t weighed = GI_SOUND_PARTS * gi_sound + MIC_PARTS * sound_pin_level(spectrum) +
-                     EAR_PARTS * EAR_WITHOUT_A_TAPE;
+                     EAR_PARTS * (ear_level(spectrum) ? EAR_WHILE_HIGH : EAR_WHILE_LOW);
   return (uint16_t)((weighed + parts / 2) / parts);
 }
 

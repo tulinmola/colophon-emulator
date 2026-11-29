@@ -172,13 +172,14 @@
  *   television modulator's audio input, and the ULA's MIC and EAR pins
  *   through 68K each, every one behind 1uF; GI SOUND, the MIC line and the
  *   tape's EAR line again through 10K and 100nF each to a socket, SK1 AUDIO
- *   OUT; 390R from the EAR pin to ground and 680R from it to the tape's
- *   line; a crystal marked "35.4690 MHz", halved by a 74F74 into the ULA;
- *   and IC1, Amstrad's 40057, with A0, A11, A12, RDL and IORQ among its
- *   inputs and its D0 to D4 joined to the bus on the processor's side of
- *   the resistors, taking LEFT, RIGHT, UP and DOWN from both joystick
- *   sockets, PL7 and PL8, FIRE from PL8, and, on its pin 11, which the
- *   drawing leaves unlabelled, PL7's pin 4, the pin PL8 carries FIRE on.
+ *   OUT; R102, 390R, and C48, 10nF, from the EAR pin to ground and R47,
+ *   680R, from it to the tape's line; a crystal marked "35.4690 MHz", halved
+ *   by a 74F74 into the ULA; and IC1, Amstrad's 40057, with A0, A11, A12,
+ *   RDL and IORQ among its inputs and its D0 to D4 joined to the bus on the
+ *   processor's side of the resistors, taking LEFT, RIGHT, UP and DOWN from
+ *   both joystick sockets, PL7 and PL8, FIRE from PL8, and, on its pin 11,
+ *   which the drawing leaves unlabelled, PL7's pin 4, the pin PL8 carries
+ *   FIRE on.
  * - The +2's manual, Ivor Spital and Rupert Goodwins, Amstrad, second
  *   edition, 1986, https://archive.org/details/sinclair-zx-spectrum-plus-2-manual
  *   — "IN 63486 reads the half-row 1 to 5 (and JOYSTICK 2)", "IN 61438
@@ -187,8 +188,11 @@
  *   is right and bit 4 is left. For JOYSTICK 2, bit 0 is left, bit 1 is
  *   right, bit 2 is down, bit 3 is up and bit 4 is fire. From BASIC, these
  *   read as the number keys"; "the +2's joystick circuitry is designed to
- *   work exactly like the Interface Two"; and of 48 BASIC, "The JOYSTICK 1
- *   and JOYSTICK 2 sockets will still operate". The +3's manual, a later
+ *   work exactly like the Interface Two"; of 48 BASIC, "The JOYSTICK 1 and
+ *   JOYSTICK 2 sockets will still operate"; of loading, "If your TV's
+ *   volume control is turned up, you will also hear a varying high-pitched
+ *   tone"; and of a tape played back, "The (red and cyan) lead-in should
+ *   produce a clear, steady high pitched note". The +3's manual, a later
  *   machine's,
  *   https://worldofspectrum.org/ZXSpectrum128+3Manual/chapter8pt23.html,
  *   gives the same bit lists and swaps the two labels in its list of ports;
@@ -251,6 +255,18 @@
  *   lowered the resistors that carry it to the socket and to the
  *   television, R37 and R38; and, there, his "10k on schematic" for both,
  *   and a reader's board with R37 at 2.2K and R38 at 18K.
+ * - Amstrad, Spectrum +2 Service Manual, as reprinted by Mauritron,
+ *   https://k1.spdns.de/Vintage/Sinclair/86/ZX%20Spectrum%2B2/Repair/Service%20Manual%20%2B2.pdf
+ *   — the circuit diagram's tape interface (page 6): the head through a
+ *   one-transistor preamplifier and C317 into IC302, an LA6324 "(1/4)", at
+ *   pin 6, with R310 2M and C316 33pF from its output, pin 7, back to pin
+ *   6, and pin 5 held by R311 18K and R312 10K; pin 7 straight to PL12 pin
+ *   4, "DATA OUT"; the deck's 5V through R306 56R; and IC1, the 40057, with
+ *   its pin 11 labelled FIRE for PL7, which the redraw leaves blank.
+ * - Sanyo, LA6324N datasheet, EN2704B,
+ *   https://pe2bz.philpem.me.uk/pdf%20on%20typenumber/I-L/LA6324N.pdf —
+ *   "output voltage range VOUT is from 0 to VCC – 1.5 V", which its table
+ *   repeats at a supply of 5V.
  * - Couriersud's measurement of an AY-3-8910's output at each level into
  *   loads from 983 ohms to an open circuit, 2014, as MAME's ay8910.cpp quotes
  *   it, https://github.com/mamedev/mame/blob/dd06c01/src/devices/sound/ay8910.cpp
@@ -419,10 +435,12 @@ typedef struct {
      it is fetching, or 0xFF. */
   uint8_t ula_bus;
 
-  /* What the EAR socket hears with no tape in the deck; a loaded one drives
-     the socket instead. On hardware it also hears bit 4 of the last write
-     through the board's own resistors, by a route that differs between
-     boards and is not modelled. */
+  /* The level on the tape's line with no deck given (`tape` NULL): a 48K's
+     EAR socket, or a +2's datacorder line, which its television hears too;
+     a deck, once given, drives the line instead, low while it holds no tape.
+     A 48K's socket also hears bit 4 of the last write through the board's
+     own resistors on hardware, by a route that differs between boards and
+     is not modelled. */
   bool ear;
 
   /* The deck, host-owned as a disc is, and NULL when there is none. Nothing
@@ -529,20 +547,33 @@ void spectrum_poke(spectrum_t *spectrum, uint16_t address, uint8_t value);
  * voltage that falls as it grows. The ULA's MIC pin carries bits 4 and 3
  * together, as a 48K's one pin does, and is taken to stand at the levels
  * that pin was measured at, no measurement of this ULA's having been found.
- * And the EAR pin, which is the tape's way in, stands at nothing with no
- * tape playing. Bit 4 moves the mix about three times as far as one channel
- * at its loudest, and as far as all three together, which owners bear out:
- * the sound chip "significantly quieter than the beeper audio from the
- * ULA" (Wilson, above).
+ * And the EAR pin, the tape's way in, follows the deck's line: the deck's
+ * amplifier, by the values drawn for it, clips a recording into a near
+ * square, which the board divides to about 1.2V high and nothing low, so a
+ * playing tape moves the mix three-eighths to two-fifths as far as bit 4
+ * does, some 8 to 8.5dB below it as bit 3 stands, and is heard as the +2's
+ * manual says, "a varying high-pitched tone" (above). No measurement of the
+ * line or the pin was found. Bit 4 moves the mix about three times as far as
+ * one channel at its loudest, and as far as all three together, which owners
+ * bear out: the sound chip "significantly quieter than the beeper audio from
+ * the ULA" (Wilson, above).
  *
- * Left out on the +2: the capacitors each source passes through, which
- * keep only what changes faster than a few times a second; the modulator
- * and the television after this pin; SK1, the board's audio socket, which
- * mixes the same sources in other proportions; a playing tape, heard
- * through the EAR pin; the few per cent by which the transistor's output is
- * not a straight line in its input, and by which a loud channel lets the
- * others push less; and the boards whose mixing resistors are not the ones
- * drawn here, as owners report some are (Wilson, above). */
+ * Left out on the +2: the capacitors each source passes through, which keep
+ * only what changes faster than a few times a second; the modulator and the
+ * television after this pin; SK1, the board's audio socket, which mixes the
+ * same sources in other proportions; the deck's amplifier where nothing
+ * clips it, resting, by inference, at about 0.6V on the EAR pin, to which
+ * the line drifts back in a silence on the tape and when the deck stops,
+ * with the hiss and hum it amplifies there; here a silence, and a tape that
+ * stops itself, leave the line low, and a deck stopped by hand holds it
+ * where it stood; the edges, which the amplifier's slew draws out over some
+ * 13 microseconds by a reading of its datasheet's curve of swing against
+ * frequency, and C48, 10nF across R102, rounds further; any current the EAR
+ * pin draws, which would lower the tape's share; the few per cent by which
+ * the transistor's output is not a straight line in its input, and by which
+ * a loud channel lets the others push less; and the boards whose mixing
+ * resistors are not the ones drawn here, as owners report some are (Wilson,
+ * above). */
 uint16_t spectrum_sound(const spectrum_t *spectrum);
 
 #endif

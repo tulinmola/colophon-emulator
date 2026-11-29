@@ -802,6 +802,51 @@ static void the_plus2s_tape_loader_loads_a_program_and_runs_it(void) {
   TEST_FAIL("nothing on the screen reads TAPE OK; its top line reads |%s|", text[0]);
 }
 
+/* "The (red and cyan) lead-in should produce a clear, steady high pitched
+   note" (the +2's manual, spectrum.h), heard on the television while the
+   Tape Loader reads it: the sound turns over with the tape, a wave for every
+   two of its pilot pulses. A pilot pulse is 2168 of a 48K's T-states (the
+   TZX format, tzx.h), 2197 of the +2's at its faster clock, so a wave every
+   4394. The loader writes port &FE with bit 3 set and bit 4 clear, and has
+   done so before PLAY is pressed, so every rise after PLAY is the tape's;
+   the first, after the silence the deck plays first, some 285 frames of it,
+   starts the timing, and a hundred waves take some 6 frames more. */
+#define LEAD_IN_WAVE 4394
+#define MOST_FRAMES_TO_HEAR_THE_LEAD_IN 500
+
+static void the_plus2s_television_sounds_the_tapes_lead_in(void) {
+  if (!power_on_plus2() || !insert_the_program_tape()) {
+    return;
+  }
+  run_frames(FRAMES_TO_PROMPT);
+  type_key(SPECTRUM_ENTER, KEYBOARD_NO_KEY); /* the menu's first item */
+  TEST_CHECK(spectrum.ula.microphone);
+  tape_play(&program_deck);
+  uint16_t level = spectrum_sound(&spectrum);
+  long since_rising = -1;
+  int waves = 0;
+  long most = MOST_FRAMES_TO_HEAR_THE_LEAD_IN * (long)spectrum.ula.frame.ticks_per_frame;
+  for (long tick = 0; tick < most && waves < 100; tick++) {
+    spectrum_tick(&spectrum);
+    uint16_t now = spectrum_sound(&spectrum);
+    if (since_rising >= 0) {
+      since_rising++;
+    }
+    if (now > level) {
+      if (since_rising >= 0) {
+        if (since_rising != LEAD_IN_WAVE) {
+          TEST_FAIL("a wave of the lead-in took %ld T-states", since_rising);
+          return;
+        }
+        waves++;
+      }
+      since_rising = 0;
+    }
+    level = now;
+  }
+  TEST_EQUAL(waves, 100);
+}
+
 int main(int argc, char **argv) {
   if (argc > 1) {
     rom_directory = argv[1];
@@ -824,5 +869,6 @@ int main(int argc, char **argv) {
   TEST_RUN(play_c_sounds_middle_c_through_the_sound_chip);
   TEST_RUN(beep_1_0_plays_middle_c_on_the_plus2);
   TEST_RUN(the_plus2s_tape_loader_loads_a_program_and_runs_it);
+  TEST_RUN(the_plus2s_television_sounds_the_tapes_lead_in);
   return TEST_REPORT("spectrum firmware");
 }

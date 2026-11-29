@@ -1284,11 +1284,12 @@ static double channel_current(int level, double base) {
   return 0.0;
 }
 
-/* The modulator's input, in tenths of a millivolt, for three levels and the
-   ULA's pin: the stage taken as the straight line through its solutions at
-   no current and at all three channels at their loudest, as spectrum.c
-   takes it, and the three sources weighed by 18K, 68K and 68K. */
-static double plus2_sound(const int levels[3], double sound_pin_volts) {
+/* The modulator's input, in tenths of a millivolt, for three levels, the
+   ULA's MIC pin and its EAR pin: the stage taken as the straight line
+   through its solutions at no current and at all three channels at their
+   loudest, as spectrum.c takes it, and the three sources weighed by 18K,
+   68K and 68K. */
+static double plus2_sound(const int levels[3], double sound_pin_volts, double ear_volts) {
   double base = 0.0;
   double rests = tr6_collector(0.0, &base);
   double loudest = 3.0 * channel_current(15, base);
@@ -1301,9 +1302,14 @@ static double plus2_sound(const int levels[3], double sound_pin_volts) {
   double gi_sound = rests - fall * current;
   double gi = 1.0 / 18000.0;
   double other = 1.0 / 68000.0;
-  double volts = (gi * gi_sound + other * sound_pin_volts + other * 0.0) / (gi + 2.0 * other);
+  double volts = (gi * gi_sound + other * sound_pin_volts + other * ear_volts) / (gi + 2.0 * other);
   return volts * 10000.0;
 }
+
+/* The deck's line, high, on the EAR pin: the LA6324's output at its limit,
+   1.5V below a supply taken at 4.8V, through R47, 680R, onto R102, 390R
+   (spectrum.h). */
+#define EAR_PIN_HIGH ((4.8 - 1.5) * 390.0 / (680.0 + 390.0))
 
 static uint16_t sound_with(const int levels[3], uint8_t written) {
   for (int channel = 0; channel < 3; channel++) {
@@ -1325,7 +1331,7 @@ static void the_plus2s_sound_follows_from_the_board_and_its_measurements(void) {
   for (int level = 0; level < 16; level++) {
     const int levels[3] = {level, 0, 0};
     long got = sound_with(levels, 0x00);
-    long want = lround(plus2_sound(levels, 0.34));
+    long want = lround(plus2_sound(levels, 0.34, 0.0));
     if (labs(got - want) > 2) {
       TEST_FAIL("level %d alone gives %ld, worked out %ld", level, got, want);
     }
@@ -1333,13 +1339,82 @@ static void the_plus2s_sound_follows_from_the_board_and_its_measurements(void) {
   for (size_t set = 0; set < sizeof sets / sizeof sets[0]; set++) {
     for (size_t pin = 0; pin < sizeof pins / sizeof pins[0]; pin++) {
       long got = sound_with(sets[set], pins[pin].written);
-      long want = lround(plus2_sound(sets[set], pins[pin].volts));
+      long want = lround(plus2_sound(sets[set], pins[pin].volts, 0.0));
       if (labs(got - want) > 2) {
         TEST_FAIL("levels %d,%d,%d with &%02X give %ld, worked out %ld", sets[set][0], sets[set][1],
                   sets[set][2], pins[pin].written, got, want);
       }
     }
   }
+}
+
+/* The deck's line on the EAR pin, high and low, where low is nothing. A 48K
+   leaves its tape unheard, as spectrum.h declares, so its sound does not
+   move. */
+static void the_plus2s_television_hears_the_tape_on_its_ear_pin(void) {
+  const int sets[][3] = {{0, 0, 0}, {15, 15, 15}, {7, 11, 3}};
+  const uint8_t written[] = {0x00, 0x08, 0x10, 0x18};
+  const double pin_volts[] = {0.34, 0.66, 3.56, 3.70};
+  power_on_plus2();
+  for (size_t set = 0; set < sizeof sets / sizeof sets[0]; set++) {
+    for (size_t pin = 0; pin < sizeof written; pin++) {
+      spectrum.ear = true;
+      long got = sound_with(sets[set], written[pin]);
+      long want = lround(plus2_sound(sets[set], pin_volts[pin], EAR_PIN_HIGH));
+      if (labs(got - want) > 2) {
+        TEST_FAIL("levels %d,%d,%d with &%02X and the line high give %ld, worked out %ld",
+                  sets[set][0], sets[set][1], sets[set][2], written[pin], got, want);
+      }
+      spectrum.ear = false;
+      got = sound_with(sets[set], written[pin]);
+      want = lround(plus2_sound(sets[set], pin_volts[pin], 0.0));
+      if (labs(got - want) > 2) {
+        TEST_FAIL("levels %d,%d,%d with &%02X and the line low give %ld, worked out %ld",
+                  sets[set][0], sets[set][1], sets[set][2], written[pin], got, want);
+      }
+    }
+  }
+  power_on_48k(SPECTRUM_RAM_48K);
+  ula_write(&spectrum.ula, 0x10);
+  uint16_t without = spectrum_sound(&spectrum);
+  spectrum.ear = true;
+  TEST_EQUAL(spectrum_sound(&spectrum), without);
+}
+
+/* And with a deck fitted, the deck's line is what the television hears,
+   not `ear`, which is set the other way each time to show which of the two
+   is heard: low while the tape stands at its leader, high at its first
+   edge. */
+static void a_plus2s_deck_is_what_its_television_hears(void) {
+  power_on_plus2();
+  static const uint8_t image[] = {0x02, 0x00, 0xFF, 0x55};
+  static tape_t tape;
+  static tzx_t reader;
+  const char *problem = NULL;
+  TEST_CHECK(tzx_open(
+      &reader, image, sizeof image,
+      (tzx_machine){.rules = TZX_SPECTRUM, .clock_hertz = SPECTRUM_PLUS2_CLOCK_HERTZ}, &problem));
+  tape_init(&tape);
+  tape_insert(&tape, tzx_next_pulse, &reader);
+  spectrum_insert_tape(&spectrum, &tape);
+  const int silent[3] = {0, 0, 0};
+  spectrum.ear = false;
+  uint16_t low = sound_with(silent, 0x00);
+  spectrum.ear = true;
+  TEST_EQUAL(sound_with(silent, 0x00), low);
+  tape_play(&tape);
+  uint32_t guard = 0;
+  while (!tape_level(&tape) && guard++ < 20 * SPECTRUM_PLUS2_CLOCK_HERTZ) {
+    tape_tick(&tape);
+  }
+  TEST_CHECK(tape_level(&tape));
+  spectrum.ear = false;
+  long got = sound_with(silent, 0x00);
+  long want = lround(plus2_sound(silent, 0.34, EAR_PIN_HIGH));
+  if (labs(got - want) > 2) {
+    TEST_FAIL("the line high gives %ld, worked out %ld", got, want);
+  }
+  TEST_CHECK(got > low);
 }
 
 /* The sound chip "significantly quieter than the beeper audio from the
@@ -1411,5 +1486,7 @@ int main(void) {
   TEST_RUN(the_sound_chip_runs_at_half_the_clock);
   TEST_RUN(the_plus2s_sound_follows_from_the_board_and_its_measurements);
   TEST_RUN(the_plus2s_beeper_outweighs_a_channel_at_its_loudest);
+  TEST_RUN(the_plus2s_television_hears_the_tape_on_its_ear_pin);
+  TEST_RUN(a_plus2s_deck_is_what_its_television_hears);
   return TEST_REPORT("spectrum");
 }
