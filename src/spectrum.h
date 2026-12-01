@@ -170,16 +170,17 @@
  *   grounded, 330R from its collector to +5V, 560R from collector to base and
  *   180R from base to ground; that collector, GI SOUND, through 18K to the
  *   television modulator's audio input, and the ULA's MIC and EAR pins
- *   through 68K each, every one behind 1uF; GI SOUND, the MIC line and the
- *   tape's EAR line again through 10K and 100nF each to a socket, SK1 AUDIO
- *   OUT; R102, 390R, and C48, 10nF, from the EAR pin to ground and R47,
- *   680R, from it to the tape's line; a crystal marked "35.4690 MHz", halved
- *   by a 74F74 into the ULA; and IC1, Amstrad's 40057, with A0, A11, A12,
- *   RDL and IORQ among its inputs and its D0 to D4 joined to the bus on the
- *   processor's side of the resistors, taking LEFT, RIGHT, UP and DOWN from
- *   both joystick sockets, PL7 and PL8, FIRE from PL8, and, on its pin 11,
- *   which the drawing leaves unlabelled, PL7's pin 4, the pin PL8 carries
- *   FIRE on.
+ *   through 68K each, every one behind 1uF; GI SOUND, the MIC pin and the
+ *   tape's line, ahead of R47, again through 10K and 100nF each to a
+ *   socket, SK1 AUDIO OUT, which link LK8, where a board is built for
+ *   Péritel, joins to the RGB socket's pin 3; R102, 390R, and C48, 10nF, from
+ *   the EAR pin to ground and R47, 680R, from it to the tape's line; a crystal
+ *   marked "35.4690 MHz", halved by a 74F74 into the ULA; and IC1, Amstrad's
+ *   40057, with A0, A11, A12, RDL and IORQ among its inputs and its D0 to D4
+ *   joined to the bus on the processor's side of the resistors, taking LEFT,
+ *   RIGHT, UP and DOWN from both joystick sockets, PL7 and PL8, FIRE from PL8,
+ *   and, on its pin 11, which the drawing leaves unlabelled, PL7's pin 4, the
+ *   pin PL8 carries FIRE on.
  * - The +2's manual, Ivor Spital and Rupert Goodwins, Amstrad, second
  *   edition, 1986, https://archive.org/details/sinclair-zx-spectrum-plus-2-manual
  *   — "IN 63486 reads the half-row 1 to 5 (and JOYSTICK 2)", "IN 61438
@@ -191,9 +192,14 @@
  *   work exactly like the Interface Two"; of 48 BASIC, "The JOYSTICK 1 and
  *   JOYSTICK 2 sockets will still operate"; of loading, "If your TV's
  *   volume control is turned up, you will also hear a varying high-pitched
- *   tone"; and of a tape played back, "The (red and cyan) lead-in should
- *   produce a clear, steady high pitched note". The +3's manual, a later
- *   machine's,
+ *   tone"; of a tape played back, "The (red and cyan) lead-in should
+ *   produce a clear, steady high pitched note"; and of the SOUND socket, "If
+ *   the monitor has an audio input, then this should be connected to the
+ *   SOUND socket at the back of the +2", "200mV pk-pk at approximately
+ *   5kohms impedance", "the datacorder's 'load' and 'save' signals are also
+ *   fed to the SOUND socket", and "the level of sound produced by BEEP is
+ *   set to be the same as that of all three channels of PLAY running at the
+ *   same time". The +3's manual, a later machine's,
  *   https://worldofspectrum.org/ZXSpectrum128+3Manual/chapter8pt23.html,
  *   gives the same bit lists and swaps the two labels in its list of ports;
  *   the +2's own manual is followed here.
@@ -245,8 +251,10 @@
  *   http://s-huehn.de/spectrum/en/hardware1.htm#sp2-2b — of the +2's sound
  *   output, SK1, "the 3 sources EAR, MIC/beeper and sound chip are mixed",
  *   which puts the beeper on the MIC pin; and there, as made, "the sound
- *   chip is much too quiet, the beeper too loud", which the board's values
- *   give at that socket, where each source comes in through 10K.
+ *   chip is much too quiet, the beeper too loud and the cassette recorder
+ *   terribly loud when loading a program", which the board's values give
+ *   in kind at that socket, where each source comes in through 10K, though
+ *   they put a playing tape no more than a little above the beeper.
  * - Adam Wilson's restoration of a +2 on a Z70500 issue 3 board, 2021,
  *   https://retrorepairsandrefurbs.com/2021/07/07/sinclair-zx-spectrum-128k2-grey-restoration/
  *   — "design errors in the audio circuitry (specifically the balancing
@@ -254,7 +262,7 @@
  *   significantly quieter than the beeper audio from the ULA", for which he
  *   lowered the resistors that carry it to the socket and to the
  *   television, R37 and R38; and, there, his "10k on schematic" for both,
- *   and a reader's board with R37 at 2.2K and R38 at 18K.
+ *   and a reader's board, "unmodified", with R37 at 2.2K and R38 at 18K.
  * - Amstrad, Spectrum +2 Service Manual, as reprinted by Mauritron,
  *   https://k1.spdns.de/Vintage/Sinclair/86/ZX%20Spectrum%2B2/Repair/Service%20Manual%20%2B2.pdf
  *   — the circuit diagram's tape interface (page 6): the head through a
@@ -262,7 +270,12 @@
  *   pin 6, with R310 2M and C316 33pF from its output, pin 7, back to pin
  *   6, and pin 5 held by R311 18K and R312 10K; pin 7 straight to PL12 pin
  *   4, "DATA OUT"; the deck's 5V through R306 56R; and IC1, the 40057, with
- *   its pin 11 labelled FIRE for PL7, which the redraw leaves blank.
+ *   its pin 11 labelled FIRE for PL7, which the redraw leaves blank. The
+ *   same diagram (pages 6 and 7) draws SK1 as the redraw does, its three
+ *   sources each through 100nF and 10K, the tape's taken from PL12 pin 4
+ *   ahead of R47, and LK8; the parts list (page 5) gives R37, R45 and R80
+ *   as 10K and C26, C28 and C46 as 0.1uF, and names the deck's 56R R305,
+ *   where the diagram has R306.
  * - Sanyo, LA6324N datasheet, EN2704B,
  *   https://pe2bz.philpem.me.uk/pdf%20on%20typenumber/I-L/LA6324N.pdf —
  *   "output voltage range VOUT is from 0 to VCC – 1.5 V", which its table
@@ -562,20 +575,59 @@ void spectrum_poke(spectrum_t *spectrum, uint16_t address, uint8_t value);
  *
  * Left out on the +2: the capacitors each source passes through, which keep
  * only what changes faster than a few times a second; the modulator and the
- * television after this pin; SK1, the board's audio socket, which mixes the
- * same sources in other proportions; the deck's amplifier where nothing
- * clips it, resting, by inference, at about 0.6V on the EAR pin, to which
- * the line drifts back in a silence on the tape and when the deck stops,
- * with the hiss and hum it amplifies there; here a silence, and a tape that
- * stops itself, leave the line low, and a deck stopped by hand holds it
- * where it stood; the edges, which the amplifier's slew draws out over some
- * 13 microseconds by a reading of its datasheet's curve of swing against
- * frequency, and C48, 10nF across R102, rounds further; any current the EAR
- * pin draws, which would lower the tape's share; the few per cent by which
- * the transistor's output is not a straight line in its input, and by which
- * a loud channel lets the others push less; and the boards whose mixing
- * resistors are not the ones drawn here, as owners report some are (Wilson,
- * above). */
+ * television after this pin; the deck's amplifier where nothing clips it,
+ * resting, by inference, at about 0.6V on the EAR pin, to which the line
+ * drifts back in a silence on the tape and when the deck stops, with the hiss
+ * and hum it amplifies there; here a silence, and a tape that stops itself,
+ * leave the line low, and a deck stopped by hand holds it where it stood; the
+ * edges, which the amplifier's slew draws out over some 13 microseconds by a
+ * reading of its datasheet's curve of swing against frequency, and C48, 10nF
+ * across R102, rounds further; any current the EAR pin draws, which would
+ * lower the tape's share; the few per cent by which the transistor's output is
+ * not a straight line in its input, and by which a loud channel lets the
+ * others push less; and the boards whose mixing resistors are not the ones
+ * drawn here, as owners report some are (Wilson, above). */
 uint16_t spectrum_sound(const spectrum_t *spectrum);
+
+/* The +2's SOUND socket, SK1 AUDIO OUT, in tenths of a millivolt, as a
+ * listener that draws no current would find it: where the +2's manual
+ * sends a monitor's sound, "If the monitor has an audio input, then this
+ * should be connected to the SOUND socket at the back of the +2" (above),
+ * and what a board built for Péritel puts on its RGB socket's pin 3
+ * through link LK8 (the service manual, above). A 48K has no such socket,
+ * and gives 0.
+ *
+ * The television's three sources are joined there too, through 10K each,
+ * so the socket stands at their mean: GI SOUND, the MIC pin, and the
+ * tape's line, taken ahead of the resistors that divide it for the EAR
+ * pin. A save reaches it on the MIC pin and a load on the tape's line, as
+ * the +2's manual warns, "the datacorder's 'load' and 'save' signals are
+ * also fed to the SOUND socket". With the levels spectrum_sound takes, bit
+ * 4 moves the socket about 1.07V, a playing tape 1.1V, one channel at its
+ * loudest 95mV and all three together 284mV, so the beeper stands nearly
+ * four times as loud as the whole sound chip, where on the television the
+ * two are level. Hühn found it so in kind, "the sound chip is much too
+ * quiet, the beeper too loud and the cassette recorder terribly loud when
+ * loading a program" (above), though the board's values put a playing
+ * tape no more than a little above the beeper. The three 10K make the
+ * socket a source of about 3.3K.
+ *
+ * No measurement of the socket was found, and the +2's manual's figures
+ * are not the board's: it gives "200mV pk-pk at approximately 5kohms
+ * impedance", and BEEP "the same as that of all three channels of PLAY
+ * running at the same time". The board's values give the second at the
+ * television, and neither here. One owner reports a board with R37, the
+ * sound chip's 10K, at 2.2K, "unmodified" (Wilson, above). There one
+ * channel at its loudest would give the socket about 200mV and the beeper
+ * a little less than all three, near the +2 manual's 200mV and BEEP, the
+ * sound chip standing four and a half times higher against the beeper than
+ * here.
+ *
+ * Left out, beside what spectrum_sound leaves out of the same sources: the
+ * 100nF each source passes through, which keep the sources' DC off the
+ * socket, so that a listener finds it resting at nothing, and which, once
+ * the listener draws current, weaken the lowest notes, below some forty
+ * hertz into 10K. */
+uint16_t spectrum_sound_socket(const spectrum_t *spectrum);
 
 #endif

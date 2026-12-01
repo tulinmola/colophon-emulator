@@ -1332,12 +1332,10 @@ static double channel_current(int level, double base) {
   return 0.0;
 }
 
-/* The modulator's input, in tenths of a millivolt, for three levels, the
-   ULA's MIC pin and its EAR pin: the stage taken as the straight line
-   through its solutions at no current and at all three channels at their
-   loudest, as spectrum.c takes it, and the three sources weighed by 18K,
-   68K and 68K. */
-static double plus2_sound(const int levels[3], double sound_pin_volts, double ear_volts) {
+/* GI SOUND, in volts, for three levels: the stage taken as the straight
+   line through its solutions at no current and at all three channels at
+   their loudest, as spectrum.c takes it. */
+static double gi_sound_volts(const int levels[3]) {
   double base = 0.0;
   double rests = tr6_collector(0.0, &base);
   double loudest = 3.0 * channel_current(15, base);
@@ -1347,24 +1345,48 @@ static double plus2_sound(const int levels[3], double sound_pin_volts, double ea
   for (int channel = 0; channel < 3; channel++) {
     current += channel_current(levels[channel], base);
   }
-  double gi_sound = rests - fall * current;
+  return rests - fall * current;
+}
+
+/* The modulator's input, in tenths of a millivolt, for three levels, the
+   ULA's MIC pin and its EAR pin, the three sources weighed by 18K, 68K and
+   68K. */
+static double plus2_sound(const int levels[3], double sound_pin_volts, double ear_volts) {
   double gi = 1.0 / 18000.0;
   double other = 1.0 / 68000.0;
-  double volts = (gi * gi_sound + other * sound_pin_volts + other * ear_volts) / (gi + 2.0 * other);
+  double volts = (gi * gi_sound_volts(levels) + other * sound_pin_volts + other * ear_volts) /
+                 (gi + 2.0 * other);
   return volts * 10000.0;
 }
 
-/* The deck's line, high, on the EAR pin: the LA6324's output at its limit,
-   1.5V below a supply taken at 4.8V, through R47, 680R, onto R102, 390R
-   (spectrum.h). */
-#define EAR_PIN_HIGH ((4.8 - 1.5) * 390.0 / (680.0 + 390.0))
+/* The SOUND socket, in tenths of a millivolt, for three levels, the ULA's
+   MIC pin and the tape's line, joined through 10K each. */
+static double plus2_socket(const int levels[3], double sound_pin_volts, double line_volts) {
+  return (gi_sound_volts(levels) + sound_pin_volts + line_volts) / 3.0 * 10000.0;
+}
 
-static uint16_t sound_with(const int levels[3], uint8_t written) {
+/* The tape's line, high: the LA6324's output at its limit, 1.5V below a
+   supply taken at 4.8V (spectrum.h). */
+#define TAPE_LINE_HIGH_VOLTS (4.8 - 1.5)
+
+/* That line on the EAR pin, through R47, 680R, onto R102, 390R. */
+#define EAR_PIN_HIGH (TAPE_LINE_HIGH_VOLTS * 390.0 / (680.0 + 390.0))
+
+static void set_sound_sources(const int levels[3], uint8_t written) {
   for (int channel = 0; channel < 3; channel++) {
     spectrum.psg.output[channel] = (uint8_t)levels[channel];
   }
   ula_write(&spectrum.ula, written);
+}
+
+static uint16_t sound_with(const int levels[3], uint8_t written) {
+  set_sound_sources(levels, written);
   return spectrum_sound(&spectrum);
+}
+
+static uint16_t socket_with(const int levels[3], uint8_t written) {
+  set_sound_sources(levels, written);
+  return spectrum_sound_socket(&spectrum);
 }
 
 /* Every level on its own, a few together, and the pin's four levels, held
@@ -1429,11 +1451,11 @@ static void the_plus2s_television_hears_the_tape_on_its_ear_pin(void) {
   TEST_EQUAL(spectrum_sound(&spectrum), without);
 }
 
-/* And with a deck fitted, the deck's line is what the television hears,
-   not `ear`, which is set the other way each time to show which of the two
-   is heard: low while the tape stands at its leader, high at its first
-   edge. */
-static void a_plus2s_deck_is_what_its_television_hears(void) {
+/* And with a deck fitted, the deck's line is what the television and the
+   SOUND socket hear, not `ear`, which is set the other way each time to
+   show which of the two is heard: low while the tape stands at its leader,
+   high at its first edge. */
+static void a_plus2s_deck_is_what_its_television_and_socket_hear(void) {
   power_on_plus2();
   static const uint8_t image[] = {0x02, 0x00, 0xFF, 0x55};
   static tape_t tape;
@@ -1448,8 +1470,10 @@ static void a_plus2s_deck_is_what_its_television_hears(void) {
   const int silent[3] = {0, 0, 0};
   spectrum.ear = false;
   uint16_t low = sound_with(silent, 0x00);
+  uint16_t socket_low = spectrum_sound_socket(&spectrum);
   spectrum.ear = true;
   TEST_EQUAL(sound_with(silent, 0x00), low);
+  TEST_EQUAL(spectrum_sound_socket(&spectrum), socket_low);
   tape_play(&tape);
   uint32_t guard = 0;
   while (!tape_level(&tape) && guard++ < 20 * SPECTRUM_PLUS2_CLOCK_HERTZ) {
@@ -1463,6 +1487,78 @@ static void a_plus2s_deck_is_what_its_television_hears(void) {
     TEST_FAIL("the line high gives %ld, worked out %ld", got, want);
   }
   TEST_CHECK(got > low);
+  got = socket_with(silent, 0x00);
+  want = lround(plus2_socket(silent, 0.34, TAPE_LINE_HIGH_VOLTS));
+  if (labs(got - want) > 2) {
+    TEST_FAIL("the line high gives %ld at the socket, worked out %ld", got, want);
+  }
+  TEST_CHECK(got > socket_low);
+}
+
+/* The SOUND socket as the board joins its three sources: every level on
+   its own, a few together, the pin's four levels and the tape's line high
+   and low, held to within the rounding of the figures spectrum.c writes
+   down. */
+static void the_plus2s_sound_socket_is_the_mean_of_its_three_sources(void) {
+  const int sets[][3] = {{0, 0, 0}, {15, 15, 15}, {7, 11, 3}, {1, 0, 1}, {8, 8, 0}};
+  const uint8_t written[] = {0x00, 0x08, 0x10, 0x18};
+  const double pin_volts[] = {0.34, 0.66, 3.56, 3.70};
+  power_on_plus2();
+  for (int level = 0; level < 16; level++) {
+    const int levels[3] = {0, 0, level};
+    long got = socket_with(levels, 0x00);
+    long want = lround(plus2_socket(levels, 0.34, 0.0));
+    if (labs(got - want) > 2) {
+      TEST_FAIL("level %d alone gives %ld at the socket, worked out %ld", level, got, want);
+    }
+  }
+  for (size_t set = 0; set < sizeof sets / sizeof sets[0]; set++) {
+    for (size_t pin = 0; pin < sizeof written; pin++) {
+      for (int line = 0; line < 2; line++) {
+        spectrum.ear = line == 1;
+        long got = socket_with(sets[set], written[pin]);
+        long want =
+            lround(plus2_socket(sets[set], pin_volts[pin], line == 1 ? TAPE_LINE_HIGH_VOLTS : 0.0));
+        if (labs(got - want) > 2) {
+          TEST_FAIL("levels %d,%d,%d with &%02X and the line %s give %ld at the socket, worked "
+                    "out %ld",
+                    sets[set][0], sets[set][1], sets[set][2], written[pin],
+                    line == 1 ? "high" : "low", got, want);
+        }
+      }
+    }
+  }
+}
+
+/* The +2's manual has BEEP "the same as that of all three channels of PLAY
+   running at the same time", which the board gives on the television: bit
+   4 moves the modulator's input as far as all three channels at their
+   loudest, to within a per cent. At the SOUND socket the board puts the
+   beeper nearly four times as loud as all three, held here to more than
+   twice, as Hühn found it there, "the sound chip is much too quiet, the
+   beeper too loud" (both cited in spectrum.h). */
+static void beep_and_play_are_level_on_the_television_and_not_at_the_socket(void) {
+  power_on_plus2();
+  const int silent[3] = {0, 0, 0};
+  const int loudest[3] = {15, 15, 15};
+  int rest = sound_with(silent, 0x00);
+  int beeper = sound_with(silent, 0x10) - rest;
+  int chip = rest - sound_with(loudest, 0x00);
+  TEST_CHECK(chip > 0);
+  TEST_CHECK(abs(beeper - chip) * 100 <= chip);
+  rest = socket_with(silent, 0x00);
+  beeper = socket_with(silent, 0x10) - rest;
+  chip = rest - socket_with(loudest, 0x00);
+  TEST_CHECK(chip > 0);
+  TEST_CHECK(beeper > 2 * chip);
+}
+
+/* A 48K has no SOUND socket, and gives nothing there whatever it plays. */
+static void a_48k_has_no_sound_socket(void) {
+  power_on_48k(SPECTRUM_RAM_48K);
+  ula_write(&spectrum.ula, 0x18);
+  spectrum.ear = true;
+  TEST_EQUAL(spectrum_sound_socket(&spectrum), 0);
 }
 
 /* The sound chip "significantly quieter than the beeper audio from the
@@ -1536,6 +1632,9 @@ int main(void) {
   TEST_RUN(the_plus2s_sound_follows_from_the_board_and_its_measurements);
   TEST_RUN(the_plus2s_beeper_outweighs_a_channel_at_its_loudest);
   TEST_RUN(the_plus2s_television_hears_the_tape_on_its_ear_pin);
-  TEST_RUN(a_plus2s_deck_is_what_its_television_hears);
+  TEST_RUN(a_plus2s_deck_is_what_its_television_and_socket_hear);
+  TEST_RUN(the_plus2s_sound_socket_is_the_mean_of_its_three_sources);
+  TEST_RUN(beep_and_play_are_level_on_the_television_and_not_at_the_socket);
+  TEST_RUN(a_48k_has_no_sound_socket);
   return TEST_REPORT("spectrum");
 }

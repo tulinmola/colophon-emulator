@@ -92,6 +92,8 @@ A few functions exist anyway, because each encodes something a host would otherw
 
 `spectrum_sound` does the same for a Spectrum, wherever its board sends the sound to be heard, in tenths of a millivolt. On a 48K that is the loudspeaker: the ULA keeps the last write's bits 4 and 3 as it was given them, and the function turns them into the voltage across the speaker, by a measurement of the ULA's pin less the textbook drop of the two silicon junctions between it and the speaker. A +2 has no loudspeaker, and its sound goes to the television: the function gives the voltage at the modulator's audio input, where the sound chip's channels, by way of the transistor that sums them, are mixed with the ULA's MIC and EAR pins through the board's resistors.
 
+`spectrum_sound_socket` gives a +2's SOUND socket, the one its manual sends a monitor's sound to, in the same tenths of a millivolt and into no current, as `cpc_sound_socket` gives a CPC's: the television's three sources again, joined there through equal resistors, the tape's line among them before the board divides it for the EAR pin. A 48K has no such socket, and gives nothing.
+
 A host that sets the registers behind the memory map from outside — restoring a snapshot, say — owes the machine a `cpc_remap` afterwards.
 
 ## What is a chip and what is a machine

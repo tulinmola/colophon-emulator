@@ -553,33 +553,52 @@ static const uint16_t base_current[16] = {
 #define MIC_PARTS 18
 #define EAR_PARTS 18
 
-/* The EAR pin, in tenths of a millivolt, while the deck's line is high and
-   while it is low. The deck drives the line from one section of an LA6324
-   behind a one-transistor preamplifier (the service manual's tape
-   interface, spectrum.h), at a gain the drawn values work out at some 73dB
-   at a tape's frequencies, which clips a recording into a near square
-   between the op-amp's limits, 0V and 1.5V below its supply (its
-   datasheet). The deck's VCC is taken at 4.8V, the board's 5V less what
-   R306, 56R, drops at the deck's few milliamps, so the line stands at 3.3V
-   high and at nothing low; R47, 680R, and R102, 390R, put 390/1070 of it on
-   the pin, which is taken to draw no current. */
-#define EAR_WHILE_HIGH 12028
-#define EAR_WHILE_LOW 0
+/* The tape's line, in tenths of a millivolt, while high. The deck drives
+   it from one section of an LA6324 behind a one-transistor preamplifier
+   (the service manual's tape interface, spectrum.h), at a gain the drawn
+   values work out at some 73dB at a tape's frequencies, which clips a
+   recording into a near square between the op-amp's limits, 0V and 1.5V
+   below its supply (its datasheet). The deck's VCC is taken at 4.8V, the
+   board's 5V less what R306, 56R, drops at the deck's few milliamps, so the
+   line stands at 3.3V high and at nothing low. */
+#define TAPE_LINE_HIGH 33000
 
-static uint16_t television(const spectrum_t *spectrum) {
+/* The EAR pin while the tape's line is high: R47, 680R, from the line to
+   the pin and R102, 390R, from the pin to ground put 390/1070 of the line
+   on the pin, which is taken to draw no current. */
+#define EAR_WHILE_HIGH (TAPE_LINE_HIGH * 390 / (680 + 390))
+
+static uint32_t gi_sound(const spectrum_t *spectrum) {
   uint32_t current = 0;
   for (int channel = 0; channel < AY38910_CHANNELS; channel++) {
     current += base_current[spectrum->psg.output[channel] & 0x0F];
   }
   uint32_t fall = (current * GI_SOUND_FALL_PER_MILLIAMP + TENTHS_OF_A_MICROAMP_PER_MILLIAMP / 2) /
                   TENTHS_OF_A_MICROAMP_PER_MILLIAMP;
-  uint32_t gi_sound = GI_SOUND_RESTS - fall;
+  return GI_SOUND_RESTS - fall;
+}
+
+static uint16_t television(const spectrum_t *spectrum) {
   uint32_t parts = GI_SOUND_PARTS + MIC_PARTS + EAR_PARTS;
-  uint32_t weighed = GI_SOUND_PARTS * gi_sound + MIC_PARTS * sound_pin_level(spectrum) +
-                     EAR_PARTS * (ear_level(spectrum) ? EAR_WHILE_HIGH : EAR_WHILE_LOW);
+  uint32_t weighed = GI_SOUND_PARTS * gi_sound(spectrum) + MIC_PARTS * sound_pin_level(spectrum) +
+                     EAR_PARTS * (ear_level(spectrum) ? EAR_WHILE_HIGH : 0);
   return (uint16_t)((weighed + parts / 2) / parts);
 }
 
 uint16_t spectrum_sound(const spectrum_t *spectrum) {
   return spectrum->model == SPECTRUM_PLUS2 ? television(spectrum) : loudspeaker(spectrum);
+}
+
+/* SK1 is fed GI SOUND, the MIC pin and the tape's line, ahead of R47,
+   through 10K each (R37, R45 and R80, the service manual's circuit diagram
+   and parts list), so into no current it stands at the three voltages'
+   mean. */
+static uint16_t sound_socket(const spectrum_t *spectrum) {
+  uint32_t sum =
+      gi_sound(spectrum) + sound_pin_level(spectrum) + (ear_level(spectrum) ? TAPE_LINE_HIGH : 0);
+  return (uint16_t)((sum + 1) / 3);
+}
+
+uint16_t spectrum_sound_socket(const spectrum_t *spectrum) {
+  return spectrum->model == SPECTRUM_PLUS2 ? sound_socket(spectrum) : 0;
 }
