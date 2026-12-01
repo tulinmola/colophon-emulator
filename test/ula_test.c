@@ -5,19 +5,23 @@
  * from the T-state the chip raises the interrupt on. For the 5C and 6C: a
  * line of 224 T-states, a frame of 312 lines, the interrupt held 32, and the
  * first contended T-state Rak's 14336, the FAQ's 14335 by the FAQ's count.
- * For the 7K010 timed late: a line of 228 split as libspectrum splits it, a
- * retrace of 52; 311 lines and so 70908 T-states a frame; the interrupt held
- * 36, as libspectrum holds it and minfo reads it on +2s found running late;
- * 63 lines above the picture; and the first contended T-state 14363, Rak's
- * 14362 for an early chip and one later. On both, the first fetch is three
- * T-states after the first contended, as the Sinclair Wiki's floating bus
- * table stands to its contended memory table, and the first character is
- * drawn three after that, where Rak's btime row puts it given that the
- * processor here writes on an OUT's third T-state — the one number here
- * that rests on the rest of this emulator as well as on a source. The
- * 7K010's eight lines of frame sync, and the interrupt's line counted first
- * among the 63, are taken from the 5C as ula.h declares. Nothing in this
- * file is derived from the implementation.
+ * For the 7K010 timed late: a line of 228, blanked for 49 with the sync 16
+ * of them from 8 in, as the 128's oscillogram J reads, and 24 of border
+ * before the picture, as libspectrum has it; 311 lines and so 70908
+ * T-states a frame; the interrupt held 36, as libspectrum holds it and
+ * minfo reads it on +2s found running late; 63 lines above the picture;
+ * and the first contended T-state 14363, Rak's 14362 for an early chip and
+ * one later. On both, the first fetch is three T-states after the first
+ * contended, as the Sinclair Wiki's floating bus table stands to its
+ * contended memory table, and the first character is drawn three after
+ * that, where Rak's btime row puts it given that the processor here writes
+ * on an OUT's third T-state, half a T-state before the 6C001's netlist
+ * sends out its first pixel, as ula.c declares. The 6C001's line is its
+ * netlist's, in the chip's pixel clocks, two to a T-state: blanked from
+ * 320 to 415 and the sync from 344 to 375. The 7K010's four lines of frame
+ * sync, and the interrupt's line counted first among the 63, are taken
+ * from the 6C001 as ula.h declares. Nothing in this file is derived from
+ * the implementation.
  */
 #include <string.h>
 
@@ -32,7 +36,10 @@ typedef struct {
   int ticks_per_line;
   int lines_per_frame;
   long ticks_per_frame;
-  int retrace_ticks;
+  int blanking_ticks;
+  int line_sync_from;
+  int line_sync_ticks;
+  int left_border_ticks;
   int first_display_line;
   long first_contended_tick;
   long first_fetch_tick;
@@ -45,7 +52,12 @@ static const published_frame five_c = {
     .ticks_per_line = 224,
     .lines_per_frame = 312,
     .ticks_per_frame = 69888,
-    .retrace_ticks = 48,
+    .blanking_ticks = (416 - 320) / 2,
+    .line_sync_from = (344 - 320) / 2,
+    .line_sync_ticks = (376 - 344) / 2,
+    /* From where the netlist ends the blanking, clock 416 of the line before
+       the picture's, to the first character drawn, at 14342. */
+    .left_border_ticks = 14342 - (63 * 448 + 416) / 2,
     .first_display_line = 64,
     .first_contended_tick = 14336,
     .first_fetch_tick = 14339,
@@ -58,7 +70,10 @@ static const published_frame seven_k = {
     .ticks_per_line = 228,
     .lines_per_frame = 311,
     .ticks_per_frame = 70908,
-    .retrace_ticks = 52,
+    .blanking_ticks = 49,
+    .line_sync_from = 8,
+    .line_sync_ticks = 16,
+    .left_border_ticks = 24,
     .first_display_line = 63,
     .first_contended_tick = 14363,
     .first_fetch_tick = 14366,
@@ -70,7 +85,7 @@ static const published_frame *const both[] = {&five_c, &seven_k};
 #define BOTH (sizeof both / sizeof both[0])
 
 static int display_column(const published_frame *published) {
-  return published->retrace_ticks + ULA_LEFT_BORDER_TICKS;
+  return published->blanking_ticks + published->left_border_ticks;
 }
 
 /* The T-state the beam stands on a raster line and column at, counting from
@@ -118,10 +133,10 @@ static void frame_is_as_published(const published_frame *published) {
   TEST_EQUAL(ula.frame.ticks_per_line, published->ticks_per_line);
   TEST_EQUAL(ula.frame.lines_per_frame, published->lines_per_frame);
   TEST_EQUAL(ula.frame.ticks_per_frame, published->ticks_per_frame);
-  TEST_EQUAL(ula.frame.retrace_ticks, published->retrace_ticks);
-  TEST_EQUAL(ula.frame.retrace_ticks + ULA_LEFT_BORDER_TICKS + ULA_DISPLAY_TICKS +
-                 ULA_RIGHT_BORDER_TICKS,
-             published->ticks_per_line);
+  TEST_EQUAL(ula.frame.blanking_ticks, published->blanking_ticks);
+  TEST_EQUAL(ula.frame.line_sync_from, published->line_sync_from);
+  TEST_EQUAL(ula.frame.line_sync_ticks, published->line_sync_ticks);
+  TEST_EQUAL(ula.frame.left_border_ticks, published->left_border_ticks);
   for (long tick = 0; tick < published->ticks_per_frame - 1; tick++) {
     ula_tick(&ula);
   }
@@ -132,9 +147,7 @@ static void frame_is_as_published(const published_frame *published) {
 }
 
 static void the_frame_is_312_lines_of_224(void) {
-  TEST_EQUAL(ULA_LEFT_BORDER_TICKS, 24);
   TEST_EQUAL(ULA_DISPLAY_TICKS, 128);
-  TEST_EQUAL(ULA_RIGHT_BORDER_TICKS, 24);
   frame_is_as_published(&five_c);
 }
 
@@ -354,7 +367,7 @@ static void bright_lifts_both_ink_and_paper(void) {
   screen[0x0000] = 0x80;
   screen[0x1800] = 0x41;
   uint8_t got[2];
-  drawn_at(&five_c, 64, 72, got);
+  drawn_at(&five_c, 64, display_column(&five_c), got);
   TEST_EQUAL(got[0], 0x09); /* ink 1, bright */
   TEST_EQUAL(got[1], 0x08); /* paper 0, bright */
 }
@@ -365,16 +378,16 @@ static void flash_swaps_ink_and_paper_every_sixteen_frames(void) {
   screen[0x0000] = 0x80;
   screen[0x1800] = 0x87; /* flashing, ink 7 on paper 0 */
   uint8_t got[2];
-  drawn_at(&five_c, 64, 72, got);
+  drawn_at(&five_c, 64, display_column(&five_c), got);
   TEST_EQUAL(got[0], 7);
   ula.frame_count = 15;
-  drawn_at(&five_c, 64, 72, got);
+  drawn_at(&five_c, 64, display_column(&five_c), got);
   TEST_EQUAL(got[0], 7);
   ula.frame_count = 16;
-  drawn_at(&five_c, 64, 72, got);
+  drawn_at(&five_c, 64, display_column(&five_c), got);
   TEST_EQUAL(got[0], 0); /* swapped */
   ula.frame_count = 32;
-  drawn_at(&five_c, 64, 72, got);
+  drawn_at(&five_c, 64, display_column(&five_c), got);
   TEST_EQUAL(got[0], 7); /* and back, a 32-frame cycle */
 }
 
@@ -390,7 +403,7 @@ static void the_border_fills_the_line_either_side_of_the_picture(void) {
     uint8_t got[2];
     int line = published->first_display_line;
     int left = display_column(published);
-    drawn_at(published, line, published->retrace_ticks, got);
+    drawn_at(published, line, published->blanking_ticks, got);
     TEST_EQUAL(got[0], 5); /* the left border */
     drawn_at(published, line, published->ticks_per_line - 1, got);
     TEST_EQUAL(got[0], 5); /* and the right */
@@ -439,35 +452,71 @@ static void a_new_border_shows_from_the_next_character(void) {
   }
 }
 
-static void the_beam_is_blanked_through_a_sync(void) {
+/* Across a line of the picture: black through the blanking and nowhere
+   else, and the sync on only its own part of the blanking. */
+static void the_line_is_blanked_and_synced_as_published(void) {
   for (size_t index = 0; index < BOTH; index++) {
     const published_frame *published = both[index];
     ula_init(&ula, published->type);
     ula_write(&ula, 0x05);
-    uint8_t got[2];
-    drawn_at(published, published->first_display_line, published->retrace_ticks - 1, got);
-    TEST_EQUAL(got[0], 0);
-    TEST_EQUAL(got[1], 0);
+    memset(screen, 0xFF, sizeof screen);
+    for (size_t offset = 0x1800; offset < sizeof screen; offset++) {
+      screen[offset] = 0x06; /* ink 6 */
+    }
+    int line = published->first_display_line;
+    int sync_end = published->line_sync_from + published->line_sync_ticks;
+    for (int column = 0; column < published->ticks_per_line; column++) {
+      uint8_t got[2];
+      drawn_at(published, line, column, got);
+      bool blanked = column < published->blanking_ticks;
+      if ((got[0] == 0) != blanked || (got[1] == 0) != blanked) {
+        TEST_FAIL("type %zu, column %d draws %u,%u", index, column, got[0], got[1]);
+        return;
+      }
+      ula_seek(&ula, (uint32_t)tick_at(published, line, column));
+      bool synced = column >= published->line_sync_from && column < sync_end;
+      if (ula_csync(&ula) != synced) {
+        TEST_FAIL("type %zu, column %d has the sync %s", index, column, synced ? "off" : "on");
+        return;
+      }
+    }
   }
 }
 
-static void the_frame_sync_holds_across_eight_whole_lines(void) {
-  TEST_EQUAL(ULA_VSYNC_LINES, 8);
+/* The frame sync runs four whole lines from the interrupt, black and with
+   no line pulses inside it, and the line it ends on draws its border from
+   there on. */
+static void the_frame_sync_holds_four_lines_from_the_interrupt(void) {
+  TEST_EQUAL(ULA_VSYNC_LINES, 4);
   TEST_EQUAL(ULA_DISPLAY_LINES, 192);
+  static uint8_t samples[(4 * 228 + 1) * ULA_SAMPLES_PER_TICK];
   for (size_t index = 0; index < BOTH; index++) {
     const published_frame *published = both[index];
+    long held = 4L * published->ticks_per_line;
     ula_init(&ula, published->type);
-    for (int line = 0; line < 8; line++) {
-      ula_seek(&ula, (uint32_t)tick_at(published, line, 0));
-      TEST_CHECK(ula_csync(&ula));
-      ula_seek(&ula, (uint32_t)tick_at(published, line, published->ticks_per_line - 1));
-      TEST_CHECK(ula_csync(&ula));
+    for (long tick = 0; tick < held; tick++) {
+      ula_seek(&ula, (uint32_t)tick);
+      if (!ula_csync(&ula)) {
+        TEST_FAIL("type %zu, no sync at T-state %ld", index, tick);
+        return;
+      }
     }
-    /* The line after it syncs only through its retrace, like any other. */
-    ula_seek(&ula, (uint32_t)tick_at(published, 8, published->retrace_ticks - 1));
-    TEST_CHECK(ula_csync(&ula));
-    ula_seek(&ula, (uint32_t)tick_at(published, 8, published->retrace_ticks));
+    ula_seek(&ula, (uint32_t)held);
     TEST_CHECK(!ula_csync(&ula));
+    ula_seek(&ula, (uint32_t)published->ticks_per_frame - 1);
+    TEST_CHECK(!ula_csync(&ula));
+
+    ula_init(&ula, published->type);
+    ula_write(&ula, 0x05);
+    run_from(0, (int)held + 1, samples);
+    for (long sample = 0; sample < held * ULA_SAMPLES_PER_TICK; sample++) {
+      if (samples[sample] != 0) {
+        TEST_FAIL("type %zu, sample %ld of the frame sync draws %u", index, sample,
+                  samples[sample]);
+        return;
+      }
+    }
+    TEST_EQUAL(samples[held * ULA_SAMPLES_PER_TICK], 5);
   }
 }
 
@@ -603,8 +652,8 @@ int main(void) {
   TEST_RUN(flash_swaps_ink_and_paper_every_sixteen_frames);
   TEST_RUN(the_border_fills_the_line_either_side_of_the_picture);
   TEST_RUN(a_new_border_shows_from_the_next_character);
-  TEST_RUN(the_beam_is_blanked_through_a_sync);
-  TEST_RUN(the_frame_sync_holds_across_eight_whole_lines);
+  TEST_RUN(the_line_is_blanked_and_synced_as_published);
+  TEST_RUN(the_frame_sync_holds_four_lines_from_the_interrupt);
   TEST_RUN(the_first_contended_tstate_of_a_frame_is_14336);
   TEST_RUN(a_late_7k010s_first_contended_tstate_is_14363);
   TEST_RUN(the_slot_owes_six_falling_to_none);

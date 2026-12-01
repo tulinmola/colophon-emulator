@@ -311,11 +311,56 @@ static void the_border_reaches_the_framebuffer(void) {
   rom_program(program, sizeof program);
   run_frames(2);
 
-  /* A line below the picture is border from end to end. Its samples sit
-     SPECTRUM_PICTURE_SHIFT lines above where the beam drew them. */
+  /* A line below the picture is border from the end of one blanking to the
+     start of the next. Its row sits SPECTRUM_PICTURE_SHIFT lines above
+     where the beam drew it and begins at the line sync's leading edge, so
+     the 6C001's blanking from clock 344 to 415 comes before the border and
+     from 320 to 343 after it. */
   int line = spectrum.ula.frame.first_display_line + ULA_DISPLAY_LINES + 4 - SPECTRUM_PICTURE_SHIFT;
-  TEST_EQUAL(framebuffer[line * SPECTRUM_48K_RASTER_WIDTH + 200], 2);
-  TEST_EQUAL(framebuffer[line * SPECTRUM_48K_RASTER_WIDTH + 430], 2);
+  const uint8_t *row = &framebuffer[(size_t)line * (size_t)SPECTRUM_48K_RASTER_WIDTH];
+  int first = 416 - 344;
+  int last = 448 - 1 - (344 - 320);
+  TEST_EQUAL(row[first - 1], 0);
+  TEST_EQUAL(row[first], 2);
+  TEST_EQUAL(row[200], 2);
+  TEST_EQUAL(row[last], 2);
+  TEST_EQUAL(row[last + 1], 0);
+}
+
+/* A line of the framebuffer begins at the line sync's leading edge. The
+   6C001's netlist puts that edge at clock 344 of the line before the
+   picture's, 63 lines and 344 clocks after the interrupt, and btime puts
+   the picture's first character at T-state 14342. The 128's oscillogram J
+   has a 7K010's 16 T-states of sync followed by 25 more of blanking, and
+   libspectrum puts 24 of border after them. */
+static void the_picture_lands_where_the_line_sync_leaves_it(void) {
+  const struct {
+    spectrum_model model;
+    uint32_t ram_size;
+    int width;
+    int picture_from;
+  } models[] = {
+      {SPECTRUM_48K, SPECTRUM_RAM_48K, SPECTRUM_48K_RASTER_WIDTH,
+       (14342 - (63 * 448 + 344) / 2) * ULA_SAMPLES_PER_TICK},
+      {SPECTRUM_PLUS2, SPECTRUM_RAM_128K, SPECTRUM_PLUS2_RASTER_WIDTH,
+       (16 + 25 + 24) * ULA_SAMPLES_PER_TICK},
+  };
+  const uint8_t program[] = {0x3E, 0x02, 0xD3, 0xFE, 0x76};
+  for (size_t index = 0; index < sizeof models / sizeof models[0]; index++) {
+    power_on(models[index].model, models[index].ram_size);
+    rom_program(program, sizeof program);
+    uint8_t *display = models[index].model == SPECTRUM_48K ? ram : bank(5);
+    memset(display, 0x00, 6144);
+    memset(display + 6144, 0x28, 768); /* paper 5, against border 2 */
+    run_frames(2);
+    int line = spectrum.ula.frame.first_display_line + 8 - SPECTRUM_PICTURE_SHIFT;
+    const uint8_t *row = &framebuffer[(size_t)line * (size_t)models[index].width];
+    int from = models[index].picture_from;
+    TEST_EQUAL(row[from - 1] & 0x0F, 2);
+    TEST_EQUAL(row[from] & 0x0F, 5);
+    TEST_EQUAL(row[from + 255] & 0x0F, 5);
+    TEST_EQUAL(row[from + 256] & 0x0F, 2);
+  }
 }
 
 static void the_picture_lands_where_the_frame_sync_leaves_it(void) {
@@ -721,11 +766,14 @@ static int first_sample_of(int framebuffer_row, uint8_t colour) {
 static void the_border_changes_on_a_characters_edge(void) {
   const uint8_t out[] = {0xD3, 0xFE}; /* OUT (&FE),A — pc:4,pc+1:3,I/O */
   const int line_above = 64 - 1 - SPECTRUM_PICTURE_SHIFT;
-  const int left_edge = (48 + ULA_LEFT_BORDER_TICKS) * ULA_SAMPLES_PER_TICK;
   for (int later = 0; later < 2; later++) {
     /* The beam runs on from power-on, so the monitor has the frame; only
        the processor is started where the OUT is to begin. */
     power_on_48k(SPECTRUM_RAM_48K);
+    const ula_frame *frame = &spectrum.ula.frame;
+    const int left_edge =
+        (frame->blanking_ticks + frame->left_border_ticks - frame->line_sync_from) *
+        ULA_SAMPLES_PER_TICK;
     put_at(PROGRAM_ADDRESS, out, sizeof out);
     run_frames(2);
     while (spectrum.ula.frame_tick != (uint32_t)(14115 - 7 + later)) {
@@ -1450,6 +1498,7 @@ int main(void) {
   TEST_RUN(the_raster_is_the_frame_the_ula_draws);
   TEST_RUN(the_border_reaches_the_framebuffer);
   TEST_RUN(the_picture_lands_where_the_frame_sync_leaves_it);
+  TEST_RUN(the_picture_lands_where_the_line_sync_leaves_it);
   TEST_RUN(an_uncontended_instruction_takes_its_book_time);
   TEST_RUN(an_opcode_fetch_is_charged_where_the_program_lies);
   TEST_RUN(a_read_of_the_screens_memory_waits_for_the_slot);

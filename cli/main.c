@@ -56,16 +56,17 @@
 #define CPC_CROP_WIDTH 768
 #define CPC_CROP_HEIGHT 272
 
-/* A 48K's picture sits at samples 144-399 of 448 and, once the frame sync
-   has taken its eight lines, at raster lines 56-247 of 312; a +2's at
-   samples 152-407 of 456 and lines 55-246 of 311. Each window is the whole
-   24 T-states of border the ULA draws either side, and enough lines above
-   and below to leave it four across for three down, the same window on
-   both. */
-#define SPECTRUM_48K_CROP_LEFT 96
-#define SPECTRUM_48K_CROP_TOP 20
-#define SPECTRUM_PLUS2_CROP_LEFT 104
-#define SPECTRUM_PLUS2_CROP_TOP 19
+/* A 48K's picture sits at samples 116-371 of 448 and, once the frame sync
+   has taken its four lines, at raster lines 60-251 of 312; a +2's at
+   samples 130-385 of 456 and lines 59-250 of 311. Each window is 352
+   samples across — on a 48K the whole of its border, 22 T-states to the
+   left and 26 to the right, and on a +2 its 24 to the left and 24 of its 27
+   to the right — and takes enough lines above and below to leave it four
+   across for three down. */
+#define SPECTRUM_48K_CROP_LEFT 72
+#define SPECTRUM_48K_CROP_TOP 24
+#define SPECTRUM_PLUS2_CROP_LEFT 82
+#define SPECTRUM_PLUS2_CROP_TOP 23
 #define SPECTRUM_CROP_WIDTH 352
 #define SPECTRUM_CROP_HEIGHT 264
 

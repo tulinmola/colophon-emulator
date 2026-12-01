@@ -235,11 +235,11 @@ void spectrum_connect_monitor(spectrum_t *spectrum, uint8_t *framebuffer) {
   uint16_t width = (uint16_t)(frame->ticks_per_line * ULA_SAMPLES_PER_TICK);
   /* Half of the line's own sync, which is where the middle of that pulse
      lands once the beam is timed from it. */
-  uint16_t line_sync_centre = (uint16_t)(frame->retrace_ticks * ULA_SAMPLES_PER_TICK / 2);
+  uint16_t line_sync_centre = (uint16_t)(frame->line_sync_ticks * ULA_SAMPLES_PER_TICK / 2);
   /* A sync held this long means the frame is over. No measurement of what a
      television needs was in hand, so this is chosen rather than found: one
      line's worth of samples, comfortably longer than a line's own sync and
-     far shorter than the eight lines the frame's runs to. */
+     far shorter than the four lines the frame's runs to. */
   uint16_t frame_sync_samples = width;
   monitor_init(&spectrum->monitor, framebuffer, width, frame->lines_per_frame, frame_sync_samples,
                line_sync_centre);

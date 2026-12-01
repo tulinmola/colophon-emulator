@@ -473,13 +473,15 @@ uint32_t spectrum_clock_hertz(const spectrum_t *spectrum);
  * host-owned. Unplugged, the machine runs on and draws into the void, as
  * it would with the aerial out.
  *
- * The picture does not land where the beam drew it. A 48K's frame sync is a
- * plain pulse held across eight whole lines, and a +2's is taken to be the
- * same (ula.h), with none of the short
- * pulses a Gate Array leaves inside its own, and a monitor that tells the
- * two syncs apart by length has nothing to re-arm on until the sync ends —
- * so the raster arrives eight lines higher than it was drawn, and the first
- * eight lines of the framebuffer carry the blanking. */
+ * The picture does not land where the beam drew it. A line of the
+ * framebuffer begins at its line sync's leading edge, half the pulse before
+ * the middle the monitor times it from, so the blanking ahead of that pulse
+ * ends the line above (ula.h's line_sync_from). And a 48K's frame sync is a
+ * plain pulse held across four whole lines, a +2's taken to be the same
+ * (ula.h), with none of the short pulses a Gate Array leaves inside its
+ * own, and a monitor that tells the two syncs apart by length has nothing
+ * to re-arm on until the sync ends — so the raster arrives four lines
+ * higher than it was drawn. */
 void spectrum_connect_monitor(spectrum_t *spectrum, uint8_t *framebuffer);
 #define SPECTRUM_PICTURE_SHIFT ULA_VSYNC_LINES
 

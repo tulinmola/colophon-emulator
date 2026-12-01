@@ -25,10 +25,10 @@
  * interrupt than on any machine measured.
  *
  * The chip comes in types, as the 6845 does, and two are built. What sets
- * them apart here is the frame alone — how long a line is, how many lines
- * there are, where the picture starts and how long the interrupt is held —
- * and the picture, the serialiser and the slot the chip keeps are the same
- * on both.
+ * them apart here is the frame alone — how long a line is and how it
+ * divides between blanking, sync and border, how many lines there are,
+ * where the picture starts and how long the interrupt is held — and the
+ * picture, the serialiser and the slot the chip keeps are the same on both.
  *
  * A type here is a chip as one machine times it, because the same chip can
  * run early or late: with everything one T-state later after the interrupt
@@ -50,24 +50,70 @@
  * the attribute byte's own colour encoding widened by one bit.
  *
  * Implemented: the frame, the interrupt, the screen fetch and its address
- * scramble, the latches and the drawing from them, FLASH, the border,
- * composite sync, and the contention slot. Not modelled: snow, the fetches
- * the processor's refresh corrupts when its I register points into
- * 0x4000-0x7FFF.
+ * scramble, the latches and the drawing from them, FLASH, the border, the
+ * blanking, composite sync, and the contention slot. Not modelled: snow,
+ * the fetches the processor's refresh corrupts when its I register points
+ * into 0x4000-0x7FFF; and the 5C102's line sync, which Ferranti's drawing
+ * begins four T-states sooner than the 6C001's, the sync the 5C/6C type is
+ * given.
  *
  * Sources:
- * - Sinclair ZX Spectrum Service Manual §5.1 — the 48K's ULA derives the
- *   CPU clock from an external 14MHz crystal; the dot clock is half of it,
- *   so two pixels leave the chip for every T-state.
+ * - Sinclair ZX Spectrum Service Manual,
+ *   https://spectrumcomputing.co.uk/pub/sinclair/technical-docs/ZXSpectrum48K_ServiceManual.pdf
+ *   — Section 1 §5.1, the 48K's ULA derives the CPU clock from an external
+ *   14MHz crystal. §5.2.3, its video leaves it on three analogue lines, a
+ *   luminance "incorporating the line and field sync" and two colour
+ *   differences. Section 4 §1.2, the 6C001 "alters the timing of the colour
+ *   burst signal" and "causes the screen picture to be shifted by one
+ *   character width to the left".
+ * - The 6C001's netlist, traced from its die by emu-russia,
+ *   https://github.com/emu-russia/ula (hdl/ula6c001.v), counted on the
+ *   chip's own counters, 448 pixel clocks to a line, at half the crystal's
+ *   rate (clkgen), two to a T-state — the line blanked from 320 to 415
+ *   (g107, g131, g133), its sync from 344 to 375 (g531-g534, g84, g105)
+ *   and its colour burst from 384 to 399 (g620); the frame sync on lines
+ *   248 to 251 (g621), joined to the line sync with no pulses inside it
+ *   (g106); the interrupt on the first 64 clocks of line 248 (g619), the
+ *   line counter stepping as the clock counter wraps (HCrst), so that the
+ *   frame sync begins with the interrupt; colour shut off in the line's
+ *   blanking and the frame sync and nowhere else (color_mux); and a line's
+ *   first bitmap byte loaded into the shift register at clock 12 (g443),
+ *   its first pixel leaving the chip at 13, with the attribute latched for
+ *   it then (g406): 14342 and a half T-states after the interrupt's first
+ *   clock; ula.c draws it from 14342, half a T-state sooner.
+ * - Ferranti's Timing Diagram 3 for the 5C102, 4 January 1982
+ *   (SPEC-FER-NOT-079),
+ *   https://wiki.retrotechcollection.com/images/e/ea/Ferranti_Archives_SPEC-FER-NOT-079_ULA_5C102_timing_diagram_3%2C_line_timing_with_sync%2C_blanking_and_burst%2C_4_January_1982.pdf
+ *   — the same line drawn by hand against the counter's bits: blanking
+ *   from 320 to 415, the shift register's loads at 12, 20, 28 and 36 and
+ *   the burst from 384 to 399, as on the 6C001, and the sync from 336 to
+ *   367, eight clocks sooner. A note by the sync's edge reads, in those
+ *   bits, as 344, the 6C001's, so the drawing alone does not settle which
+ *   chip it times. Drawn as it is, it would stand the 5C102's picture a
+ *   character to the right of the 6C001's, as the service manual has the
+ *   6C001 moving the picture.
+ * - Spectrum 128 Service Manual (Bravemay Ltd for Sinclair Research),
+ *   https://archive.org/details/zx-spectrum-128-service-manual — §5.3.3,
+ *   its ULA's "digital RGB and bright-up signals ... on pins 19-22"; and
+ *   test oscillogram J (Fig. 4.1(b), TR11's emitter), the "Drive into the
+ *   modulator", composite video whose sync is "derived from the composite
+ *   sync input" (§5.3.4), its blanking taken here to be the ULA's. With
+ *   each edge taken halfway through the bloom of the trace, and the line's
+ *   own 64.28µs as the ruler, which the scope's ten-microsecond divisions
+ *   agree with to 1%, the trace holds about 2.13µs from the end of the
+ *   visible line to the sync, 4.50µs of sync and 7.07µs on to the border,
+ *   13.70µs of blanking in all, each to about a quarter of a microsecond:
+ *   8, 16 and 25 T-states, 49 in all.
  * - libspectrum's timings.c (Philip Kendall, Fuse),
  *   https://sourceforge.net/p/fuse-emulator/libspectrum/ci/master/tree/timings.c
  *   — the 5C/6C frame: 24 + 128 + 24 + 48 T-states to a line, 312 lines to
  *   a frame, and the interrupt held 32 T-states. And its 7C frame: 24 +
- *   128 + 24 + 52 to a line, and the interrupt held 36. The split of that
- *   line is libspectrum's alone: nothing found measures it, any more than
- *   where the 7K010's frame sync lies. Fuse, which reads these tables,
- *   takes an interrupt between instructions while "tstates <
- *   machine_current->timings.interrupt_length" (its z80/z80.c,
+ *   128 + 24 + 52 to a line, and the interrupt held 36. Its left border,
+ *   which nothing found measures any more than where the 7K010's frame
+ *   sync lies, is kept for that chip; oscillogram J blanks 49 of the
+ *   frame's 52, and the other three are right border here. Fuse, which
+ *   reads these tables, takes an interrupt between instructions while
+ *   "tstates < machine_current->timings.interrupt_length" (its z80/z80.c,
  *   z80_interrupt), tstates reduced by a frame at the frame's end (its
  *   spectrum.c), so its processor can begin the answer on T-state 0.
  * - Patrik Rak on a 128 he had just tested, World of Spectrum forum, 2007,
@@ -140,17 +186,15 @@
  *   63 above picture (48K Spectrum had 312 total, 64 above picture)".
  * - "ZX Spectrum Compatible Interrupts" (Chris Smith),
  *   https://web.archive.org/web/20141214071206/http://www.zxdesign.info/interrupts.shtml
- *   — those 64 lines are 8 of vertical sync and 56 of border, and, because
- *   14336 divides exactly by a line, "the interrupt must be generated not
- *   at the start of a line, but at the same offset into a line as the first
- *   display byte and 64 scanlines earlier": an offset on the chip's own
- *   counter, which its fetching and drawing follow by a few T-states. His
- *   site no longer answers, and the Internet Archive keeps the page.
- *   Its measured line divides the two borders 16 and 32 where libspectrum
- *   divides them 24 and 24. Both agree on 128 displayed and 48 blanked, and
- *   nothing here turns on which is right: the two timings that matter are
- *   absolute T-states from the interrupt, and the split moves only where
- *   the picture sits across the raster.
+ *   — because 14336 divides exactly by a line, "the interrupt must be
+ *   generated not at the start of a line, but at the same offset into a
+ *   line as the first display byte and 64 scanlines earlier": an offset on
+ *   the chip's own counter, which its fetching and drawing follow by a few
+ *   T-states. His site no longer answers, and the Internet Archive keeps
+ *   the page. Its "8 scanlines of vertical sync" are four more than the
+ *   6C001 holds. Its revised line divides the two borders 16 and 32 on his
+ *   counter, whose zero is the 6C001's too; with the picture drawn six
+ *   T-states behind that zero, as ula.c draws it, they are 22 and 26.
  * - "Spectrum Video Modes" (Sinclair Wiki),
  *   https://sinclair.wiki.zxnet.co.uk/wiki/Spectrum%20Video%20Modes — the
  *   display file's address scramble, the attribute area, and the attribute
@@ -202,17 +246,15 @@
    either type a line's 256 pixels of picture take its 128 T-states. */
 #define ULA_SAMPLES_PER_TICK 2
 
-/* A line, in the order the beam walks it: the retrace first, so that a
-   monitor timing its lines from the sync lands on the left border. The
-   retrace is the type's; what follows it is the same on both. */
-#define ULA_LEFT_BORDER_TICKS 24
+/* A line here begins where its blanking does, and runs on through the left
+   border, the picture and the right border. All but the picture are as
+   wide as the type makes them (ula_frame). */
 #define ULA_DISPLAY_TICKS 128
-#define ULA_RIGHT_BORDER_TICKS 24
 
-/* The frame sync, eight whole lines from the line the interrupt falls in,
-   as Chris Smith gives the 48K's. Nothing found measures where the 7K010's
-   lies, so it is taken to be the same. */
-#define ULA_VSYNC_LINES 8
+/* The frame sync, four whole lines from the T-state the interrupt is raised
+   on, as the 6C001's netlist holds it. Nothing found measures the 7K010's,
+   so it is taken to be the same. */
+#define ULA_VSYNC_LINES 4
 #define ULA_DISPLAY_LINES 192
 
 /* The screen is 32 characters by 24, eight pixel rows to a character. */
@@ -221,7 +263,10 @@
 
 typedef enum {
   /* Ferranti's 5C and 6C, early: 224 T-states a line, 312 lines, the
-     interrupt held 32 and the first contended T-state 14336 after it. */
+     interrupt held 32 and the first contended T-state 14336 after it. The
+     line is the 6C001's, drawn as ula.c declares: 48 T-states blanked, the
+     sync 16 of them from 12 in, then 22 of border, the picture and 26
+     more. */
   ULA_5C_6C_EARLY,
   /* Ferranti's 7K010, marked Amstrad 40056 on a grey +2, late: 228
      T-states a line, 311 lines, the interrupt held 36 and the first
@@ -233,7 +278,9 @@ typedef enum {
      running late, Iborra's reads 36, its processor unrecorded, and a +2
      Alford tested passed Butler's tests with a Zilog marked as one of the
      three, very likely the same machine. Neither reading was taken on the
-     day its machine was found late. */
+     day its machine was found late. Its line: 49 T-states blanked, the
+     sync 16 of them from 8 in, as one oscillogram of a 128 reads, then 24
+     of border before the picture, as libspectrum has it, and 27 after. */
   ULA_7K010_LATE,
 } ula_type;
 
@@ -242,7 +289,13 @@ typedef struct {
   uint16_t ticks_per_line;
   uint16_t lines_per_frame;
   uint32_t ticks_per_frame;
-  uint16_t retrace_ticks;
+  /* The line's blanking, which opens it; the line sync, line_sync_ticks
+     long from line_sync_from into the blanking; and the border to the
+     left of the picture, which follows the blanking. */
+  uint16_t blanking_ticks;
+  uint16_t line_sync_from;
+  uint16_t line_sync_ticks;
+  uint16_t left_border_ticks;
   /* The raster line the picture begins on, the line the interrupt falls in
      being line 0, and the first T-state after the interrupt the chip wants
      the bus on, which begins the first slot of the picture. */
@@ -262,7 +315,8 @@ typedef struct {
   /* Frames since reset. FLASH swaps ink and paper on bit 4 of it. */
   uint32_t frame_count;
 
-  /* Where the beam stands, which is what the chip's own two counters hold.
+  /* Where the beam stands: the line, the one the interrupt falls in being
+     line 0, and the T-state across it from the start of its blanking.
      Derived from frame_tick by ula_tick and ula_seek; cache, never the
      state. Deriving them on demand costs a division a caller would pay
      several times a T-state. */
@@ -304,16 +358,17 @@ void ula_latch(ula_t *ula, uint8_t data);
 
 /* Draw this T-state: two samples from what the chip is drawing from,
  * taking the next character or the border colour first on every fourth,
- * or black where the beam is blanked. */
+ * or black through the line's blanking and the frame sync. */
 void ula_video(ula_t *ula, uint8_t samples[ULA_SAMPLES_PER_TICK]);
 
 /* The composite sync on its way to the monitor, asserted when active: the
- * line's retrace, and eight whole lines at the top of the frame. Unlike a
- * Gate Array's, the frame pulse is not serrated — the line pulses inside it
- * are simply absent, which is what a monitor timing itself from pulse
- * lengths has to be told to expect. */
+ * line sync, and the frame sync. Unlike a Gate Array's, the frame pulse is
+ * not serrated — the line pulses inside it are simply absent, which is what
+ * a monitor timing itself from pulse lengths has to be told to expect. */
 static inline bool ula_csync(const ula_t *ula) {
-  return ula->line < ULA_VSYNC_LINES || ula->column < ula->frame.retrace_ticks;
+  const ula_frame *frame = &ula->frame;
+  return ula->frame_tick < (uint32_t)ULA_VSYNC_LINES * frame->ticks_per_line ||
+         (uint16_t)(ula->column - frame->line_sync_from) < frame->line_sync_ticks;
 }
 
 /* The interrupt line, held for the frame's first interrupt_ticks. */
@@ -357,14 +412,20 @@ uint16_t ula_attribute_address(int row, int column);
 
 /* What a sample is worth on the cable, as 0xRRGGBB.
  *
- * These levels are chosen and not measured, which is the one thing here a
- * reader should not take on trust. The chip drives one line per gun and one
- * more for brightness, so the shape of the answer is fixed — two levels a
- * gun, and eight colours twice over — but nothing found while this was
- * written gave the voltages those lines actually reach, neither the service
- * manual, whose analogue section is not reproduced, nor the reverse
- * engineering of the board. The pair below is the one the field has settled
- * on. A measurement off real hardware would replace it, and the picture
+ * These levels are chosen and not measured, and a reader should not take
+ * them on trust. A 7K010 drives one line per gun and one more for
+ * brightness (the 128's service manual), so on a +2 the shape of the
+ * answer is fixed — two levels a gun, and eight colours twice over —
+ * though nothing found gives the voltages those lines reach. A 48K's chip
+ * drives no gun at all: its lines are a luminance and two colour
+ * differences, the latter put on a subcarrier by the board's LM1889 (its
+ * service manual), and its colours are whatever those three lines make on
+ * a television. Ferranti's specification of the 5C102 gives the luminance's
+ * levels for black, for red, green and blue alone, for bright white and
+ * for sync (SPEC-FER-DAT-089, p. 7),
+ * https://wiki.retrotechcollection.com/images/4/4f/Ferranti_Archives_SPEC-FER-DAT-089_ULA_5C102_specification_with_handwritten_probe_and_package_test_notes.pdf.
+ * The pair below is the one the field has settled on, for both. A colour
+ * taken from either chip's own lines would replace it, and the colours
  * would shift a little when it did.
  *
  * Bright black is still black: codes 0 and 8 are the same colour, because

@@ -7,18 +7,30 @@
 #include <string.h>
 
 /* Each type's frame, by the sources in ula.h. The 5C and 6C's line and
-   frame are libspectrum's, and their first contended T-state Rak's 14336.
-   The 7K010's line and frame are Rak's and Alford's, its 63 lines above the
-   picture Farrow's and the FAQ's, and its line's split libspectrum's. An
-   early chip's first contended T-state is Rak's 14362, which the FAQ counts
-   as 14361; a late chip's is a T-state later. */
+   frame are libspectrum's, their first contended T-state Rak's 14336, and
+   the line's blanking, sync and borders the 6C001's netlist's. The 7K010's
+   line and frame are Rak's and Alford's, its 63 lines above the picture
+   Farrow's and the FAQ's, its blanking and sync the 128's oscillogram J's,
+   and its left border libspectrum's. An early chip's first contended
+   T-state is Rak's 14362, which the FAQ counts as 14361; a late chip's is a
+   T-state later.
+
+   A T-state here is two samples, beginning on an even clock of the
+   6C001's, which is where its blanking and syncs begin and end; each
+   character of its picture and border begins on an odd clock, the
+   picture's first at 13, and is drawn here half a T-state early against
+   the syncs. Its borders, 22 and a half and 25 and a half, are drawn 22
+   and 26. */
 static const ula_frame frames[] = {
     [ULA_5C_6C_EARLY] =
         {
             .ticks_per_line = 224,
             .lines_per_frame = 312,
             .ticks_per_frame = 224 * 312,
-            .retrace_ticks = 48,
+            .blanking_ticks = 48,
+            .line_sync_from = 12,
+            .line_sync_ticks = 16,
+            .left_border_ticks = 22,
             .first_display_line = 64,
             .first_contended_tick = 14336,
             .interrupt_ticks = 32,
@@ -28,7 +40,10 @@ static const ula_frame frames[] = {
             .ticks_per_line = 228,
             .lines_per_frame = 311,
             .ticks_per_frame = 228 * 311,
-            .retrace_ticks = 52,
+            .blanking_ticks = 49,
+            .line_sync_from = 8,
+            .line_sync_ticks = 16,
+            .left_border_ticks = 24,
             .first_display_line = 63,
             .first_contended_tick = 14363,
             .interrupt_ticks = 36,
@@ -57,13 +72,13 @@ static const ula_frame frames[] = {
 #define FIRST_DRAWN_IN_SLOT 6
 
 static uint16_t display_column(const ula_frame *frame) {
-  return (uint16_t)(frame->retrace_ticks + ULA_LEFT_BORDER_TICKS);
+  return (uint16_t)(frame->blanking_ticks + frame->left_border_ticks);
 }
 
-/* A raster line begins at its retrace; the frame counter begins at the
+/* A raster line begins at its blanking; the frame counter begins at the
    interrupt. They are this far apart, which puts the T-state the chip first
    draws the picture on at the picture's left edge, and T-state 0 on line 0,
-   inside the vertical sync. */
+   where the frame sync begins. */
 static uint32_t line_origin(const ula_frame *frame) {
   return frame->first_display_line * frame->ticks_per_line + display_column(frame) -
          (frame->first_contended_tick + FIRST_DRAWN_IN_SLOT);
@@ -163,7 +178,9 @@ void ula_video(ula_t *ula, uint8_t samples[ULA_SAMPLES_PER_TICK]) {
     }
   }
 
-  if (ula_csync(ula)) {
+  /* The line sync lies inside the blanking, so this is the blanking and the
+     frame sync. */
+  if (ula->column < ula->frame.blanking_ticks || ula_csync(ula)) {
     samples[0] = samples[1] = 0; /* black: the beam carries no picture here */
     return;
   }

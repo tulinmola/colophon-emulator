@@ -72,10 +72,13 @@ static uint8_t image[64 * 1024];
 static tape_t tape;
 static tzx_t reader;
 
-/* The display's top-left sample in the framebuffer: a retrace and a left
-   border across, and as far down as the frame sync left the picture. */
+/* The display's top-left sample in the framebuffer: across, the rest of
+   the blanking after the line sync's leading edge and a left border; and
+   as far down as the frame sync left the picture. */
 static int display_left(void) {
-  return (spectrum.ula.frame.retrace_ticks + ULA_LEFT_BORDER_TICKS) * ULA_SAMPLES_PER_TICK;
+  const ula_frame *frame = &spectrum.ula.frame;
+  return (frame->blanking_ticks - frame->line_sync_from + frame->left_border_ticks) *
+         ULA_SAMPLES_PER_TICK;
 }
 
 static int display_top(void) {
