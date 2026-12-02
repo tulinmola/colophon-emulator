@@ -60,18 +60,37 @@
  *   so terminal count rises only with a reset. Nothing here resets the
  *   controller after power-on, so the pin is never raised. US1 ends
  *   unconnected on all three and both drive selects are made from US0; the
- *   DDI-1's ribbon is drawn with a socket for drive A and one for B.
+ *   DDI-1's ribbon is drawn with a socket for drive A and one for B. The
+ *   specifications on the 664's last leaf and the DDI-1's p. 2 both say
+ *   "The system is designed to control a maximum of 2 drives", and that
+ *   either side of a disc is reached "depending on which way round the disc
+ *   is inserted": a drive that reads the other side once the disc is turned
+ *   over. The drive board drawn in the 664's, and under the same drawing
+ *   number in the 6128's, labels its side line "SIDE 1 SELECT (NOT USED)".
+ *   The DDI-1's specification calls its own drive "the first drive
+ *   (DDI-1)" and says "The
+ *   DDI-1 is supplied complete with plug-on interface controller and
+ *   cable", so a 464 given the interface has a drive on A.
  * - SOFT 968, Amstrad's firmware manual for the CPCs,
  *   https://archive.org/details/SOFT968TheAmstrad6128FirmwareManual —
- *   Appendix I, which covers the DDI-1, the 664 and the 6128 alike: "Only
- *   two disc drives are supported, since the US1 line from the µPD765A is
- *   ignored. This results in the two disc drives being accessed as drives 0
- *   (zero) and 1 (one) and again as drives 2 and 3."
+ *   Appendix XII, section I, "Disc Interface", which covers the DDI-1, the
+ *   664 and the 6128 alike: "Only two disc drives are supported, since the
+ *   US1 line from the µPD765A is ignored. This results in the two disc
+ *   drives being accessed as drives 0 (zero) and 1 (one) and again as
+ *   drives 2 and 3." The same section: "Signals originating in the drives
+ *   are terminated by 680Ω resistors to +5v at the controller", and of the
+ *   cable, "All signals are active low", so a line with no drive on it is
+ *   not asserted.
  * - Kevin Thacker's drive test, from Arnold's test programs (mirrored by
  *   Andre Weissflog),
  *   https://github.com/floooh/emu-info/blob/93d132f/tests/cpc/acid/disc/drivetest/drivetest.asm
  *   — his note under ";; 6128 and 6128Plus?:", "drive 1 (3.5) not
- *   connected: reports nothing", where drive B here is always there.
+ *   connected: reports nothing", taken here as Sense Drive Status giving
+ *   nothing but the head and unit it was asked about; and the program's
+ *   own expectation that "drive is not ready if it's not connected". The
+ *   same list expects "drive is write protected when drive is not
+ *   connected", which his note and the 680Ω above do not bear out, and
+ *   which is not followed.
  */
 #ifndef COLOPHON_CPC_H
 #define COLOPHON_CPC_H
@@ -198,13 +217,15 @@ typedef struct {
   uint32_t reel_momentum;
 
   /* The disc interface: built into the 664 and 6128, plugged into a 464
-     as the DDI-1. Absent, its ports are nobody's and float. Drive A is the
-     machine's own one-headed 3" drive; B is the connector for a second
-     drive, given two heads here and always there, so a program asking
-     finds an empty drive where a CPC with nothing on that connector
-     "reports nothing". The motor port turns both. */
+     as the DDI-1. Absent, its ports are nobody's and float. It has two
+     connectors, A and B, and a drive on either has one head or two; the
+     664's and 6128's own drives, and the DDI-1's, are one-headed 3" drives
+     on A. A connector with nothing on it leaves both of its units with no
+     drive. The motor port is a latch every connected drive follows. */
   bool disc_interface;
-  drive_t drives[2];
+  bool drive_connected[2];
+  bool drive_motor;  /* the motor port's latch */
+  drive_t drives[2]; /* by connector; zeroed where none is connected */
   upd765_t fdc;
   uint8_t fdc_bus; /* the controller's answer, held for the rest of a read */
 
@@ -233,6 +254,11 @@ typedef struct {
      never the state. */
   const uint8_t *read_page[4];
   uint8_t *write_page[4];
+
+  /* The address of the machine whose drives the disc controller's units
+     were last pointed at; a copy is not that machine, and so points them at
+     its own. */
+  uintptr_t drives_wired_in;
 } cpc_t;
 
 /* Power-on with a CRTC built as the given type. What follows the number is
@@ -255,9 +281,25 @@ void cpc_set_upper_rom(cpc_t *cpc, uint8_t number, const uint8_t *rom);
  * it is a ROM like any other and goes in as upper ROM 7. */
 void cpc_fit_disc_interface(cpc_t *cpc, bool fitted);
 
-/* Put a disc in drive 0 (A) or 1 (B), or take it out with NULL. The disc
- * is borrowed: it must outlive the machine or be taken out first. */
-void cpc_insert_disc(cpc_t *cpc, uint8_t drive, floppy_t *floppy);
+/* Connect a drive with one head or two to connector 0 (A) or 1 (B), in
+ * place of whatever was there, which goes with any disc in it. It comes
+ * with no disc and its head at track 0, and its motor follows the latch
+ * from the moment it is on the cable. Returns false, connecting nothing,
+ * for any other number of heads. A machine starts with a one-headed drive
+ * on A and nothing on B. */
+bool cpc_connect_drive(cpc_t *cpc, uint8_t connector, uint8_t heads);
+
+/* Take the drive off connector 0 (A) or 1 (B), and any disc with it. Both
+ * of the connector's units then give Sense Drive Status nothing but the
+ * head and unit asked about and are never ready, so a drive that was ready
+ * is reported not ready at the controller's next poll (upd765.h). */
+void cpc_disconnect_drive(cpc_t *cpc, uint8_t connector);
+
+/* Put a disc in the drive on connector 0 (A) or 1 (B), or take it out with
+ * NULL. The disc is borrowed: it must outlive the machine, or be taken out
+ * or its drive taken off or replaced first. Returns false, doing nothing,
+ * where no drive is connected. */
+bool cpc_insert_disc(cpc_t *cpc, uint8_t connector, floppy_t *floppy);
 
 /* Put a tape in the deck, or take it out with NULL. Bit 4 of port C is the
  * motor, so the machine starts and stops the tape itself, the reel following
@@ -285,10 +327,12 @@ uint64_t cpc_tick(cpc_t *cpc);
  * machine this call first. */
 void cpc_finish_instruction(cpc_t *cpc);
 
-/* Recompute which memory answers where. The machine does this itself
- * whenever the CPU writes one of the registers behind the map; anything
- * that sets those registers from outside — restoring a snapshot — owes the
- * machine this call afterwards. */
+/* Recompute which memory answers where, and which drive each of the disc
+ * controller's units reaches. The machine does this itself whenever the CPU
+ * writes one of the registers behind the map, and a host's connecting or
+ * taking off a drive does it too; anything that sets those registers or
+ * drive_connected from outside — restoring a snapshot or a saved state —
+ * owes the machine this call afterwards. */
 void cpc_remap(cpc_t *cpc);
 
 /* Put the cassette's reel where the motor line says it has stood all along:

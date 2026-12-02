@@ -280,7 +280,9 @@ void upd765_init(upd765_t *fdc);
 
 /* Wire a drive to a unit select. A board that leaves US1 unconnected wires
  * each of its drives to two. */
-void upd765_attach(upd765_t *fdc, uint8_t unit, drive_t *drive);
+static inline void upd765_attach(upd765_t *fdc, uint8_t unit, drive_t *drive) {
+  fdc->drives[unit & UPD765_ST0_US] = drive;
+}
 
 /* The bus. A read with A0 low is the main status register; with it high,
  * the data register. A write reaches the data register whichever way A0

@@ -19,11 +19,13 @@
    shell between, its output in files, and read how it exited. These are
    POSIX rather than C99, as the Shaker tier's fork is. */
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include "png_read.h"
 #include "test.h"
+#include "upd765.h"
 
 static const char *emulator;
 static const char *directory;
@@ -484,6 +486,168 @@ static void a_type_outside_0_to_4_is_refused(void) {
   }
 }
 
+/* A drive on B has one head or two, and only a CPC has a B. */
+static void drive_b_takes_one_head_or_two(void) {
+  const char *refused[] = {"0", "3", "x", "", "1 ", "01"};
+  for (size_t index = 0; index < sizeof refused / sizeof refused[0]; index++) {
+    const char *arguments[] = {"boot", "--machine", "cpc6128",      "--frames",
+                               "1",    "--drive-b", refused[index], NULL};
+    char reason[64];
+    snprintf(reason, sizeof reason, "--drive-b wants 1 or 2 heads, not %s", refused[index]);
+    refused_saying(arguments, reason);
+  }
+  const char *spectrum[] = {"boot", "--machine", "spectrum48", "--frames",
+                            "1",    "--drive-b", "3",          NULL};
+  refused_saying(spectrum, "spectrum48 does not do --drive-b yet");
+  const char *one_head[] = {"boot", "--machine", "cpc464", "--frames", "1", "--drive-b", "1", NULL};
+  TEST_CHECK(exits_with("one-head", one_head, 0));
+}
+
+static bool snapshot_bytes(const char *name, size_t size, size_t at, uint8_t *bytes, size_t count);
+
+/* CPC ROMs of their own, for the test below: the disc motor on, Sense Drive
+   Status for units 0 to 3 into ANSWERS, then, once unit 1 is ready, Read ID
+   from its second side, the seven result bytes after the four ST3s. */
+#define DRIVE_ROMS "drives"
+static void write_drive_roms(void) {
+  static const uint8_t program[] = {
+      0x01, 0x7E, 0xFA, /* LD BC,&FA7E — the motor port */
+      0x3E, 0x01,       /* LD A,1 */
+      0xED, 0x79,       /* OUT (C),A */
+      0x01, 0x7F, 0xFB, /* LD BC,&FB7F — the data register */
+      0x21, 0x00, 0x80, /* LD HL,ANSWERS */
+      0x16, 0x00,       /* LD D,0 — the unit */
+      0x3E, 0x04,       /* status: LD A,4 — Sense Drive Status */
+      0xED, 0x79,       /* OUT (C),A */
+      0xED, 0x51,       /* OUT (C),D */
+      0xED, 0x78,       /* IN A,(C): ST3 */
+      0x77,             /* LD (HL),A */
+      0x23,             /* INC HL */
+      0x14,             /* INC D */
+      0x7A,             /* LD A,D */
+      0xFE, 0x04,       /* CP 4 */
+      0x20, 0xF0,       /* JR NZ,status */
+      0x3E, 0x04,       /* ready: LD A,4 */
+      0xED, 0x79,       /* OUT (C),A */
+      0x3E, 0x01,       /* LD A,1 — unit 1 */
+      0xED, 0x79,       /* OUT (C),A */
+      0xED, 0x78,       /* IN A,(C) */
+      0xCB, 0x6F,       /* BIT 5,A — RY */
+      0x28, 0xF2,       /* JR Z,ready */
+      0x3E, 0x4A,       /* LD A,&4A — Read ID, MFM */
+      0xED, 0x79,       /* OUT (C),A */
+      0x3E, 0x05,       /* LD A,5 — head 1, unit 1 */
+      0xED, 0x79,       /* OUT (C),A */
+      0x1E, 0x07,       /* LD E,7 — the result bytes */
+      0x0D,             /* result: DEC C — the status register */
+      0xED, 0x78,       /* wait: IN A,(C) */
+      0xE6, 0xC0,       /* AND &C0 — RQM and DIO */
+      0xFE, 0xC0,       /* CP &C0 */
+      0x20, 0xF8,       /* JR NZ,wait */
+      0x0C,             /* INC C */
+      0xED, 0x78,       /* IN A,(C) */
+      0x77,             /* LD (HL),A */
+      0x23,             /* INC HL */
+      0x1D,             /* DEC E */
+      0x20, 0xEF,       /* JR NZ,result */
+      0x76,             /* HALT */
+  };
+  static uint8_t rom[0x8000];
+  memcpy(rom, program, sizeof program);
+  char path[1024];
+  path_to(path, sizeof path, DRIVE_ROMS);
+  mkdir(path, 0755);
+  TEST_CHECK(write_file(DRIVE_ROMS "/cpc464.rom", rom, sizeof rom));
+  TEST_CHECK(write_file(DRIVE_ROMS "/cpc6128.rom", rom, sizeof rom));
+  static const uint8_t amsdos[0x4000];
+  TEST_CHECK(write_file(DRIVE_ROMS "/amsdos.rom", amsdos, sizeof amsdos));
+}
+
+/* One cylinder on two sides, in the extended DSK layout, each side's one
+   identity naming its side. */
+#define TWO_SIDED_DISC "two-sided.dsk"
+static void write_two_sided_disc(void) {
+  static uint8_t image[256 + 2 * 768];
+  memcpy(image, "EXTENDED CPC DSK File\r\nDisk-Info\r\n", 34);
+  image[0x30] = 1;
+  image[0x31] = 2;
+  for (uint8_t side = 0; side < 2; side++) {
+    image[0x34 + side] = 768 / 256;
+    uint8_t *track = image + 256 + (size_t)side * 768;
+    memcpy(track, "Track-Info\r\n", 12);
+    track[0x11] = side;
+    track[0x14] = 2;
+    track[0x15] = 1;
+    track[0x16] = 0x52;
+    track[0x17] = 0xE5;
+    const uint8_t identity[] = {0, side, 0xC1, 2, 0, 0, 0x00, 0x02}; /* C H R N, 512 kept */
+    memcpy(track + 0x18, identity, sizeof identity);
+    memset(track + 256, 0xE5, 512);
+  }
+  TEST_CHECK(write_file(TWO_SIDED_DISC, image, sizeof image));
+}
+
+/* What a program finds on the connectors: on a 6128 its own drive on A and
+   nothing on B; on a 464 nothing at all until --drive-b brings the
+   interface and a drive for B; and for --disc-b a drive with two heads, so
+   the second side is the one read, unless --drive-b gives it one. */
+static void the_drives_are_the_ones_asked_for(void) {
+  write_drive_roms();
+  write_two_sided_disc();
+  char roms[1024];
+  char disc[1024];
+  path_to(roms, sizeof roms, DRIVE_ROMS);
+  path_to(disc, sizeof disc, TWO_SIDED_DISC);
+  const uint8_t empty = UPD765_ST3_WP | UPD765_ST3_TS | UPD765_ST3_T0;
+  const uint8_t a_disc = UPD765_ST3_T0;
+  const struct {
+    const char *machine;
+    const char *drive_b;
+    bool disc_b;
+    uint8_t st3[4];
+    int side_read; /* -1 where no side is read */
+  } cases[] = {
+      {"cpc6128", NULL, false, {empty, 1, empty | 2, 3}, -1},
+      {"cpc464", NULL, false, {0xFF, 0xFF, 0xFF, 0xFF}, -1},
+      {"cpc464", "1", false, {empty, empty | 1, empty | 2, empty | 3}, -1},
+      {"cpc6128", NULL, true, {empty, a_disc | 1, empty | 2, a_disc | 3}, 1},
+      {"cpc6128", "1", true, {empty, a_disc | 1, empty | 2, a_disc | 3}, 0},
+  };
+  for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+    const char *arguments[16] = {"boot",   "--machine", cases[index].machine, "--frames", "100",
+                                 "--roms", roms};
+    size_t count = 7;
+    if (cases[index].drive_b != NULL) {
+      arguments[count++] = "--drive-b";
+      arguments[count++] = cases[index].drive_b;
+    }
+    if (cases[index].disc_b) {
+      arguments[count++] = "--disc-b";
+      arguments[count++] = disc;
+    }
+    arguments[count] = NULL;
+    size_t ram = strcmp(cases[index].machine, "cpc6128") == 0 ? 0x20000 : 0x10000;
+    uint8_t seen[11];
+    if (!exits_with("drives", arguments, 0) ||
+        !snapshot_bytes("drives.sna", SNAPSHOT_HEADER_SIZE + ram, SNAPSHOT_HEADER_SIZE + ANSWERS,
+                        seen, sizeof seen)) {
+      return;
+    }
+    for (size_t unit = 0; unit < 4; unit++) {
+      if (seen[unit] != cases[index].st3[unit]) {
+        TEST_FAIL("case %zu: unit %zu's ST3 is %02X, expected %02X", index, unit, seen[unit],
+                  cases[index].st3[unit]);
+      }
+    }
+    if (cases[index].side_read >= 0 &&
+        ((seen[4] & 0xC0) != 0 || seen[8] != cases[index].side_read)) {
+      TEST_FAIL(
+          "case %zu: Read ID ended with ST0 %02X on side %u, expected a normal end on side %d",
+          index, seen[4], seen[8], cases[index].side_read);
+    }
+  }
+}
+
 /* Whatever the value, and whichever comes first, the option or the machine. */
 static void a_spectrum_refuses_any_type(void) {
   const char *reason = "spectrum48 has no CRTC; --crtc-type is for cpc6128, cpc664 and cpc464";
@@ -843,6 +1007,8 @@ int main(int argc, char **argv) {
   write_plus2_roms();
   TEST_RUN(a_type_outside_0_to_4_is_refused);
   TEST_RUN(a_spectrum_refuses_any_type);
+  TEST_RUN(drive_b_takes_one_head_or_two);
+  TEST_RUN(the_drives_are_the_ones_asked_for);
   TEST_RUN(each_type_answers_as_its_own);
   TEST_RUN(no_type_builds_a_type_0);
   TEST_RUN(run_builds_the_type_named);

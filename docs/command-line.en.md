@@ -63,7 +63,8 @@ The `spectrumplus2` lines are a +2, which boots to a menu that moves on the curs
 | `--sound-steps PATH` | Write the sound here as it stands at each step of it, unfiltered: 125kHz on a CPC, and every T-state on a Spectrum, 3.5MHz on a 48K and 3.546895MHz on a +2. |
 | `--save PATH` | Write the machine here as an SNA snapshot. Each machine writes its own format — a CPC's, a 48K's and a +2's 128K one: they share the name `.sna` and nothing else, and `--machine` decides which is meant rather than the file being sniffed. A `.z80` or a `.szx` is read and never written, and a Spectrum refuses to write an SNA under a name ending in either, which `run` would read back as that format. |
 | `--disc PATH` | A CPC's. Put this DSK image in drive A. A 464 gets the disc interface plugged in to take it. |
-| `--disc-b PATH` | A CPC's. And this one in drive B. |
+| `--disc-b PATH` | A CPC's. And this one in a drive connected to B for it, with two heads unless `--drive-b` says otherwise. |
+| `--drive-b HEADS` | A CPC's. Connect a drive with 1 or 2 heads to connector B, where every CPC came with nothing. A 464 gets the disc interface plugged in to take it. |
 | `--save-disc PATH` | A CPC's. Write drive A's disc here when the run is done, in the extended layout. Nothing is ever written back to the image that was given. |
 | `--full-raster` | The whole beam path instead of the picture: sync, blanking, the border in its entirety, and the corner the flyback never sweeps. |
 | `--no-double` | One image line per raster line, squashed. |

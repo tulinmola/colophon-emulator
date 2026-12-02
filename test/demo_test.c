@@ -30,7 +30,8 @@
  *   one-disc image wants a double-sided drive is read from the image rather
  *   than from anyone's notes: its extended DSK header records two sides, and
  *   the demo stops with "WRONG DISK FOR YOUR CONFIGURATION" in the machine's
- *   built-in drive, which has one head. Drive B has two.
+ *   built-in drive, which has one head. The drive connected to B for it
+ *   has two.
  * - CPCEC (Cesar Nicolas-Gonzalez), http://cngsoft.no-ip.org/cpcec.htm — the
  *   other emulator whose run of the demo the record was set beside.
  */
@@ -47,7 +48,8 @@
 #include "test.h"
 
 /* The demo's one-disc release is double-sided, which the machine's built-in
-   drive is not, so it goes in drive B and is started from there. */
+   drive is not, so it goes in a two-headed drive on B and is started from
+   there. */
 #define DISC_IMAGE "batman-forever.dsk"
 #define COMMAND "|b:run\"disc"
 
@@ -145,6 +147,7 @@ static bool power_on(void) {
   cpc_set_upper_rom(&cpc, 7, amsdos);
   cpc_connect_monitor(&cpc, framebuffer);
   cpc_set_links(&cpc, true, CPC_MANUFACTURER_AMSTRAD);
+  cpc_connect_drive(&cpc, 1, 2);
   cpc_insert_disc(&cpc, 1, &disc);
   return true;
 }

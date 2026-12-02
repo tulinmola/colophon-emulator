@@ -64,7 +64,8 @@
  *   "write protected and two side when out".
  * - SOFT 968, Amstrad's firmware manual for the CPCs,
  *   https://archive.org/details/SOFT968TheAmstrad6128FirmwareManual —
- *   Appendix I's pin list for the drive cable, with no TWO SIDE among it.
+ *   Appendix XII, section I's pin list for the drive cable, with no TWO
+ *   SIDE among it.
  * - The Spectrum +3 manual (Amstrad, 1987), chapter 8,
  *   https://worldofspectrum.org/ZXSpectrum128+3Manual/chapter8pt27.html —
  *   "when a disk is not in the drive, then write-protect is true. This is

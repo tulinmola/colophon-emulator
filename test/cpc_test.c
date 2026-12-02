@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "cpc.h"
+#include "dsk.h"
 #include "test.h"
 #include "tzx.h"
 
@@ -987,6 +988,7 @@ static void the_disc_interface_decodes_its_two_ports(void) {
       0x32, 0x03, 0x40, /* LD (&4003),A */
       0x76,             /* HALT */
   };
+  TEST_CHECK(cpc_connect_drive(&cpc, 1, 2));
   rom_program(program, sizeof program);
   TEST_CHECK(run_to_halt());
   TEST_CHECK(cpc.drives[0].motor);
@@ -998,15 +1000,8 @@ static void the_disc_interface_decodes_its_two_ports(void) {
   TEST_EQUAL(cpc_peek(&cpc, 0x4003), UPD765_MSR_RQM); /* idle again after the one byte */
 }
 
-/* "the two disc drives being accessed as drives 0 (zero) and 1 (one) and
-   again as drives 2 and 3" (SOFT 968, Appendix I). Nothing in A and a
-   writeable disc in B make the two drives answer differently. */
-static void units_two_and_three_reach_drives_a_and_b_again(void) {
-  power_on(sizeof ram);
-  cpc_fit_disc_interface(&cpc, true);
-  static floppy_t writeable_disc;
-  floppy_init(&writeable_disc);
-  cpc_insert_disc(&cpc, 1, &writeable_disc);
+/* Sense Drive Status for units 0 to 3, the four ST3s at &4000. */
+static void sense_every_unit(void) {
   const uint8_t program[] = {
       0x01, 0x7F, 0xFB, /* LD BC,&FB7F — the data register */
       0x21, 0x00, 0x40, /* LD HL,&4000 */
@@ -1025,12 +1020,274 @@ static void units_two_and_three_reach_drives_a_and_b_again(void) {
   };
   rom_program(program, sizeof program);
   TEST_CHECK(run_to_halt());
+}
+
+/* "the two disc drives being accessed as drives 0 (zero) and 1 (one) and
+   again as drives 2 and 3" (SOFT 968, Appendix XII). Nothing in A and a
+   writeable disc in B make the two drives answer differently. */
+static void units_two_and_three_reach_drives_a_and_b_again(void) {
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  TEST_CHECK(cpc_connect_drive(&cpc, 1, 2));
+  static floppy_t writeable_disc;
+  floppy_init(&writeable_disc);
+  TEST_CHECK(cpc_insert_disc(&cpc, 1, &writeable_disc));
+  sense_every_unit();
   uint8_t drive_a = cpc_peek(&cpc, 0x4000);
   uint8_t drive_b = cpc_peek(&cpc, 0x4001);
   TEST_EQUAL(drive_a, UPD765_ST3_WP | UPD765_ST3_TS | UPD765_ST3_T0);
   TEST_EQUAL(drive_b, UPD765_ST3_T0 | 1);
   TEST_EQUAL(cpc_peek(&cpc, 0x4002), drive_a | 2);
   TEST_EQUAL(cpc_peek(&cpc, 0x4003), drive_b | 2);
+}
+
+/* A CPC comes with one drive on A, its own or "the first drive (DDI-1)",
+   and nothing on B (cpc.h). B's units then answer with their number alone,
+   which is how Kevin Thacker's "not connected: reports nothing" is read
+   here. */
+static void a_cpc_starts_with_drive_a_alone(void) {
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  sense_every_unit();
+  uint8_t drive_a = cpc_peek(&cpc, 0x4000);
+  TEST_EQUAL(drive_a, UPD765_ST3_WP | UPD765_ST3_TS | UPD765_ST3_T0);
+  TEST_EQUAL(cpc_peek(&cpc, 0x4001), 1);
+  TEST_EQUAL(cpc_peek(&cpc, 0x4002), drive_a | 2);
+  TEST_EQUAL(cpc_peek(&cpc, 0x4003), 3);
+  TEST_CHECK(!drive_two_sided(&cpc.drives[0]));
+  static floppy_t disc;
+  floppy_init(&disc);
+  TEST_CHECK(!cpc_insert_disc(&cpc, 1, &disc));
+  TEST_CHECK(cpc_insert_disc(&cpc, 0, &disc));
+}
+
+static void a_drive_has_one_head_or_two(void) {
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  TEST_CHECK(!cpc_connect_drive(&cpc, 1, 0));
+  TEST_CHECK(!cpc_connect_drive(&cpc, 1, 3));
+  TEST_CHECK(!cpc.drive_connected[1]);
+  TEST_CHECK(cpc_connect_drive(&cpc, 1, 1));
+  TEST_CHECK(!drive_two_sided(&cpc.drives[1]));
+  TEST_CHECK(cpc_connect_drive(&cpc, 1, 2));
+  TEST_CHECK(drive_two_sided(&cpc.drives[1]));
+}
+
+static const uint8_t motor_on[] = {
+    0x01, 0x7E, 0xFA, /* LD BC,&FA7E — the motor port */
+    0x3E, 0x01,       /* LD A,1 */
+    0xED, 0x79,       /* OUT (C),A */
+    0x76,             /* HALT */
+};
+
+/* The motor port is a latch whose output every connected drive follows: a
+   drive connected while it is set turns at once. */
+static void a_drive_connected_follows_the_motor_latch(void) {
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  rom_program(motor_on, sizeof motor_on);
+  TEST_CHECK(run_to_halt());
+  TEST_CHECK(cpc.drives[0].motor);
+  TEST_CHECK(!cpc.drives[1].motor);
+  TEST_CHECK(cpc_connect_drive(&cpc, 1, 2));
+  TEST_CHECK(cpc.drives[1].motor);
+}
+
+/* Sense Interrupt Status, put to the controller directly; its ST0. */
+static uint8_t sense_interrupt(void) {
+  upd765_write(&cpc.fdc, UPD765_DATA, 0x08);
+  uint8_t st0 = upd765_read(&cpc.fdc, UPD765_DATA);
+  if (st0 != UPD765_ST0_INVALID) {
+    upd765_read(&cpc.fdc, UPD765_DATA); /* the present cylinder */
+  }
+  return st0;
+}
+
+/* A drive taken off leaves READY unasserted, and the controller's polling
+   reports that at both of the connector's units, as it reports a drive
+   whose motor stops (upd765.h). The disc goes with the drive. */
+static void a_drive_taken_off_is_reported_gone(void) {
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  TEST_CHECK(cpc_connect_drive(&cpc, 1, 2));
+  static floppy_t disc;
+  floppy_init(&disc);
+  TEST_CHECK(cpc_insert_disc(&cpc, 1, &disc));
+  rom_program(motor_on, sizeof motor_on);
+  TEST_CHECK(run_to_halt());
+  run_ticks(CPC_TICKS_PER_MILLISECOND * 700L); /* READY within 600ms (drive.h) */
+  TEST_EQUAL(sense_interrupt(), UPD765_ST0_READY_CHANGED | 1);
+  TEST_EQUAL(sense_interrupt(), UPD765_ST0_READY_CHANGED | 3);
+  TEST_EQUAL(sense_interrupt(), UPD765_ST0_INVALID);
+  cpc_disconnect_drive(&cpc, 1);
+  run_ticks(CPC_TICKS_PER_MILLISECOND * 3L); /* a poll every 2.048ms */
+  TEST_EQUAL(sense_interrupt(), UPD765_ST0_READY_CHANGED | UPD765_ST0_NR | 1);
+  TEST_EQUAL(sense_interrupt(), UPD765_ST0_READY_CHANGED | UPD765_ST0_NR | 3);
+  TEST_EQUAL(sense_interrupt(), UPD765_ST0_INVALID);
+  TEST_CHECK(cpc.drives[1].floppy == NULL);
+  TEST_CHECK(!cpc_insert_disc(&cpc, 1, &disc));
+  TEST_CHECK(cpc_connect_drive(&cpc, 1, 1)); /* empty, so never ready */
+  run_ticks(CPC_TICKS_PER_MILLISECOND * 3L);
+  TEST_EQUAL(sense_interrupt(), UPD765_ST0_INVALID);
+}
+
+static void drive_a_can_be_taken_off_too(void) {
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  cpc_disconnect_drive(&cpc, 0);
+  sense_every_unit();
+  for (uint8_t unit = 0; unit < 4; unit++) {
+    TEST_EQUAL(cpc_peek(&cpc, (uint16_t)(0x4000 + unit)), unit);
+  }
+  static floppy_t disc;
+  floppy_init(&disc);
+  TEST_CHECK(!cpc_insert_disc(&cpc, 0, &disc));
+  TEST_CHECK(cpc_connect_drive(&cpc, 0, 2));
+  TEST_CHECK(drive_two_sided(&cpc.drives[0]));
+  TEST_CHECK(cpc_insert_disc(&cpc, 0, &disc));
+}
+
+/* A copy runs on its own drives, and on the connectors its own fields say
+   are filled, not on the original's; a machine whose fields a host sets in
+   place reaches what they say once cpc_remap has been called, as cpc.h
+   asks. */
+static void a_copied_machine_reaches_its_own_drives(void) {
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  static cpc_t copy;
+  copy = cpc;
+  copy.drive_connected[1] = true;
+  for (int tick = 0; tick < 16; tick++) {
+    cpc_tick(&copy);
+  }
+  TEST_CHECK(copy.fdc.drives[0] == &copy.drives[0]);
+  TEST_CHECK(copy.fdc.drives[1] == &copy.drives[1]);
+  TEST_CHECK(copy.fdc.drives[2] == &copy.drives[0]);
+  TEST_CHECK(copy.fdc.drives[3] == &copy.drives[1]);
+  TEST_CHECK(cpc.fdc.drives[1] == NULL);
+  cpc.drive_connected[1] = true;
+  cpc_remap(&cpc);
+  TEST_CHECK(cpc.fdc.drives[1] == &cpc.drives[1]);
+  TEST_CHECK(cpc.fdc.drives[3] == &cpc.drives[1]);
+}
+
+/* A copy made while a command reads the disc finishes it on its own drive,
+   the only one turning: Read ID on a disc with nothing written, which ends
+   after two passes of the index. */
+static void a_copy_made_mid_command_finishes_it(void) {
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  static floppy_t disc;
+  floppy_init(&disc);
+  TEST_CHECK(cpc_insert_disc(&cpc, 0, &disc));
+  rom_program(motor_on, sizeof motor_on);
+  TEST_CHECK(run_to_halt());
+  run_ticks(CPC_TICKS_PER_MILLISECOND * 700L);
+  while (sense_interrupt() != UPD765_ST0_INVALID) {
+  }
+  const uint8_t amsdos_specify[] = {0x03, 0xA1, 0x03}; /* a 4ms head load */
+  for (size_t index = 0; index < sizeof amsdos_specify; index++) {
+    upd765_write(&cpc.fdc, UPD765_DATA, amsdos_specify[index]);
+  }
+  upd765_write(&cpc.fdc, UPD765_DATA, 0x4A); /* Read ID, MFM */
+  upd765_write(&cpc.fdc, UPD765_DATA, 0x00); /* unit 0 */
+  run_ticks(CPC_TICKS_PER_MILLISECOND * 5L);
+  static cpc_t copy;
+  copy = cpc;
+  for (long tick = 0; tick < CPC_TICKS_PER_MILLISECOND * 600L; tick++) {
+    cpc_tick(&copy);
+  }
+  TEST_CHECK(copy.fdc.drive == &copy.drives[0]);
+  TEST_EQUAL(upd765_read(&copy.fdc, UPD765_STATUS),
+             UPD765_MSR_RQM | UPD765_MSR_DIO | UPD765_MSR_CB);
+}
+
+/* One cylinder on two sides, in the extended DSK layout, each side's one
+   identity naming its side. */
+static void build_two_sided_disc(floppy_t *disc) {
+  static uint8_t image[256 + 2 * 768];
+  memcpy(image, "EXTENDED CPC DSK File\r\nDisk-Info\r\n", 34);
+  image[0x30] = 1;
+  image[0x31] = 2;
+  for (uint8_t side = 0; side < 2; side++) {
+    image[0x34 + side] = 768 / 256;
+    uint8_t *track = image + 256 + (size_t)side * 768;
+    memcpy(track, "Track-Info\r\n", 12);
+    track[0x11] = side;
+    track[0x14] = 2;
+    track[0x15] = 1;
+    track[0x16] = 0x52;
+    track[0x17] = 0xE5;
+    const uint8_t identity[] = {0, side, 0xC1, 2, 0, 0, 0x00, 0x02}; /* C H R N, 512 kept */
+    memcpy(track + 0x18, identity, sizeof identity);
+    memset(track + 256, 0xE5, 512);
+  }
+  const char *problem = NULL;
+  TEST_CHECK(dsk_read(disc, image, sizeof image, &problem));
+}
+
+static void a_two_headed_b_ready_for_read_id(floppy_t *disc) {
+  static const uint8_t program[] = {
+      0x01, 0x7E, 0xFA, /* LD BC,&FA7E — the motor port */
+      0x3E, 0x01,       /* LD A,1 */
+      0xED, 0x79,       /* OUT (C),A */
+      0x01, 0x7F, 0xFB, /* LD BC,&FB7F — the data register */
+      0x3E, 0x04,       /* ready: LD A,4 — Sense Drive Status */
+      0xED, 0x79,       /* OUT (C),A */
+      0x3E, 0x01,       /* LD A,1 — unit 1 */
+      0xED, 0x79,       /* OUT (C),A */
+      0xED, 0x78,       /* IN A,(C) */
+      0xCB, 0x6F,       /* BIT 5,A — RY */
+      0x28, 0xF2,       /* JR Z,ready */
+      0x3E, 0x4A,       /* LD A,&4A — Read ID, MFM */
+      0xED, 0x79,       /* OUT (C),A */
+      0x3E, 0x05,       /* LD A,5 — head 1, unit 1 */
+      0xED, 0x79,       /* OUT (C),A: the byte that completes the command */
+      0x76,             /* HALT */
+  };
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  TEST_CHECK(cpc_connect_drive(&cpc, 1, 2));
+  TEST_CHECK(cpc_insert_disc(&cpc, 1, disc));
+  rom_program(program, sizeof program);
+}
+
+/* A copy whose first tick is the write that completes a command runs the
+   command on its own drive, and leaves the original's as it was: Read ID
+   from the second side of B, a two-headed drive. */
+static void a_copy_completes_a_command_on_its_own_drive(void) {
+  static floppy_t disc;
+  build_two_sided_disc(&disc);
+  a_two_headed_b_ready_for_read_id(&disc);
+  long completing_write = -1;
+  uint64_t before = 0;
+  for (long tick = 0; tick < CPC_TICKS_PER_MILLISECOND * 2000L; tick++) {
+    uint64_t pins = cpc_tick(&cpc);
+    bool writing = (pins & (Z80_IORQ | Z80_WR)) == (Z80_IORQ | Z80_WR);
+    if (writing && (before & (Z80_IORQ | Z80_WR)) != (Z80_IORQ | Z80_WR)) {
+      completing_write = tick;
+    }
+    if (pins & Z80_HALT) {
+      break;
+    }
+    before = pins;
+  }
+  TEST_CHECK(completing_write > 0);
+
+  a_two_headed_b_ready_for_read_id(&disc);
+  run_ticks(completing_write);
+  static cpc_t copy;
+  copy = cpc;
+  for (long tick = 0; tick < CPC_TICKS_PER_MILLISECOND * 1000L; tick++) {
+    cpc_tick(&copy);
+  }
+  uint8_t result[7];
+  for (size_t index = 0; index < sizeof result; index++) {
+    result[index] = upd765_read(&copy.fdc, UPD765_DATA);
+  }
+  TEST_EQUAL(result[0], UPD765_ST0_HD | 1);
+  TEST_EQUAL(result[4], 1); /* H: the second side's identity */
+  TEST_CHECK(!cpc.drives[1].side);
 }
 
 /* One byte past the head every 32µs, though two units reach the drive. */
@@ -1476,6 +1733,14 @@ int main(void) {
   TEST_RUN(the_disc_interface_decodes_its_two_ports);
   TEST_RUN(units_two_and_three_reach_drives_a_and_b_again);
   TEST_RUN(a_disc_turns_once_however_many_units_reach_it);
+  TEST_RUN(a_cpc_starts_with_drive_a_alone);
+  TEST_RUN(a_drive_has_one_head_or_two);
+  TEST_RUN(a_drive_connected_follows_the_motor_latch);
+  TEST_RUN(a_drive_taken_off_is_reported_gone);
+  TEST_RUN(drive_a_can_be_taken_off_too);
+  TEST_RUN(a_copied_machine_reaches_its_own_drives);
+  TEST_RUN(a_copy_made_mid_command_finishes_it);
+  TEST_RUN(a_copy_completes_a_command_on_its_own_drive);
   TEST_RUN(without_the_interface_the_ports_float);
   TEST_RUN(a_copied_machine_runs_as_the_one_it_was_copied_from);
   return TEST_REPORT("cpc");

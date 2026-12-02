@@ -10,7 +10,31 @@
    by convention. */
 static uint8_t absent_rom[0x4000];
 
-void cpc_remap(cpc_t *cpc) {
+/* US1 is left unconnected and the drive selects come from US0 alone, so
+   units 2 and 3 reach drives A and B again. A command in progress keeps
+   the connector it began on, whose drive is empty and not ready if it has
+   been taken off since. */
+static void wire_drives(cpc_t *cpc) {
+  for (uint8_t unit = 0; unit < UPD765_UNITS; unit++) {
+    uint8_t connector = unit & 0x01;
+    upd765_attach(&cpc->fdc, unit,
+                  cpc->drive_connected[connector] ? &cpc->drives[connector] : NULL);
+  }
+  if (cpc->fdc.drive != NULL) {
+    cpc->fdc.drive = &cpc->drives[cpc->fdc.unit & 0x01];
+  }
+  cpc->drives_wired_in = (uintptr_t)cpc;
+}
+
+/* A copy of a machine points its controller at its own drives before the
+   controller next runs or takes a byte. */
+static void rewire_a_copy(cpc_t *cpc) {
+  if (cpc->drives_wired_in != (uintptr_t)cpc) {
+    wire_drives(cpc);
+  }
+}
+
+static void remap(cpc_t *cpc) {
   /* The eight PAL configurations: which 16K RAM bank answers each quadrant
      of the CPU address space — "The Gate Array" (Grim), MMR table, with the
      6128's single 64K page. */
@@ -36,6 +60,11 @@ void cpc_remap(cpc_t *cpc) {
     }
     cpc->read_page[3] = rom == NULL ? absent_rom : rom;
   }
+}
+
+void cpc_remap(cpc_t *cpc) {
+  remap(cpc);
+  wire_drives(cpc);
 }
 
 #define PORT_B_CASSETTE 0x80
@@ -317,12 +346,12 @@ static void io_write(cpc_t *cpc, uint16_t address, uint8_t data) {
   bool pal_fitted = cpc->ram_size >= 0x20000;
   if ((address & 0x8000) == 0 && (data & 0xC0) == 0xC0 && pal_fitted) {
     cpc->mmr = data;
-    cpc_remap(cpc);
+    remap(cpc);
   }
   if ((address & 0xC000) == 0x4000) {
     gate_array_write(&cpc->gate_array, data);
     if ((data & 0xC0) == 0x80) {
-      cpc_remap(cpc); /* RMR may have moved the ROM enables */
+      remap(cpc); /* RMR may have moved the ROM enables */
     }
   }
   if ((address & 0x4000) == 0) {
@@ -334,7 +363,7 @@ static void io_write(cpc_t *cpc, uint16_t address, uint8_t data) {
   }
   if ((address & 0x2000) == 0) {
     cpc->upper_rom_number = data;
-    cpc_remap(cpc);
+    remap(cpc);
   }
   if ((address & 0x0800) == 0) {
     /* The PPI, its two low address lines choosing the port. Writing any of
@@ -348,10 +377,16 @@ static void io_write(cpc_t *cpc, uint16_t address, uint8_t data) {
        A8 high the controller, whose data register takes a write whichever
        way A0 lies ("Floppy disc controller and Floppy disc drives"). */
     if (address & 0x0100) {
+      rewire_a_copy(cpc);
       upd765_write(&cpc->fdc, (upd765_selection)(address & 0x01), data);
     } else {
-      drive_set_motor(&cpc->drives[0], (data & 0x01) != 0);
-      drive_set_motor(&cpc->drives[1], (data & 0x01) != 0);
+      cpc->drive_motor = (data & 0x01) != 0;
+      if (cpc->drive_connected[0]) {
+        drive_set_motor(&cpc->drives[0], cpc->drive_motor);
+      }
+      if (cpc->drive_connected[1]) {
+        drive_set_motor(&cpc->drives[1], cpc->drive_motor);
+      }
     }
   }
 }
@@ -407,15 +442,8 @@ void cpc_init(cpc_t *cpc, uint8_t *ram, uint32_t ram_size, const uint8_t *lower_
   ppi_init(&cpc->ppi);
   ay38910_init(&cpc->psg);
   keyboard_init(&cpc->keyboard);
-  drive_init(&cpc->drives[0], 1);
-  drive_init(&cpc->drives[1], 2);
   upd765_init(&cpc->fdc);
-  /* US1 is left unconnected and the drive selects come from US0 alone, so
-     units 2 and 3 reach drives A and B again. */
-  upd765_attach(&cpc->fdc, 0, &cpc->drives[0]);
-  upd765_attach(&cpc->fdc, 1, &cpc->drives[1]);
-  upd765_attach(&cpc->fdc, 2, &cpc->drives[0]);
-  upd765_attach(&cpc->fdc, 3, &cpc->drives[1]);
+  cpc_connect_drive(cpc, 0, 1);
   cpc->fifty_hz = true;
   cpc->manufacturer = CPC_MANUFACTURER_AMSTRAD;
   cpc->ram = ram;
@@ -435,8 +463,30 @@ void cpc_set_upper_rom(cpc_t *cpc, uint8_t number, const uint8_t *rom) {
 
 void cpc_fit_disc_interface(cpc_t *cpc, bool fitted) { cpc->disc_interface = fitted; }
 
-void cpc_insert_disc(cpc_t *cpc, uint8_t drive, floppy_t *floppy) {
-  drive_insert(&cpc->drives[drive & 0x01], floppy);
+bool cpc_connect_drive(cpc_t *cpc, uint8_t connector, uint8_t heads) {
+  if (heads != 1 && heads != 2) {
+    return false;
+  }
+  drive_t *drive = &cpc->drives[connector & 0x01];
+  drive_init(drive, heads);
+  drive_set_motor(drive, cpc->drive_motor);
+  cpc->drive_connected[connector & 0x01] = true;
+  wire_drives(cpc);
+  return true;
+}
+
+void cpc_disconnect_drive(cpc_t *cpc, uint8_t connector) {
+  cpc->drives[connector & 0x01] = (drive_t){0};
+  cpc->drive_connected[connector & 0x01] = false;
+  wire_drives(cpc);
+}
+
+bool cpc_insert_disc(cpc_t *cpc, uint8_t connector, floppy_t *floppy) {
+  if (!cpc->drive_connected[connector & 0x01]) {
+    return false;
+  }
+  drive_insert(&cpc->drives[connector & 0x01], floppy);
+  return true;
 }
 
 void cpc_connect_monitor(cpc_t *cpc, uint8_t *framebuffer) {
@@ -575,6 +625,7 @@ uint64_t cpc_tick(cpc_t *cpc) {
     /* The controller counts in microseconds, which is the character
        clock; the discs turn on it too. */
     if (cpc->disc_interface) {
+      rewire_a_copy(cpc);
       drive_tick(&cpc->drives[0]);
       drive_tick(&cpc->drives[1]);
       upd765_tick(&cpc->fdc);

@@ -118,6 +118,7 @@ int main(int argc, char **argv) {
   cpc_set_upper_rom(&cpc, 7, amsdos);
   cpc_connect_monitor(&cpc, framebuffer);
   cpc_set_links(&cpc, true, CPC_MANUFACTURER_AMSTRAD);
+  cpc_connect_drive(&cpc, 1, 2);
   cpc_insert_disc(&cpc, 1, &disc);
 
   /* The boot and the command are not timed: the clock starts where the demo

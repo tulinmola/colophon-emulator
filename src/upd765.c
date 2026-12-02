@@ -93,10 +93,6 @@ void upd765_init(upd765_t *fdc) {
   fdc->until_poll = POLL_INTERVAL;
 }
 
-void upd765_attach(upd765_t *fdc, uint8_t unit, drive_t *drive) {
-  fdc->drives[unit & UPD765_ST0_US] = drive;
-}
-
 void upd765_set_terminal_count(upd765_t *fdc, bool high) { fdc->terminal_count = high; }
 
 static uint8_t code(const upd765_t *fdc) { return fdc->command[0] & CODE_MASK; }

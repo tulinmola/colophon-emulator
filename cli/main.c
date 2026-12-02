@@ -217,6 +217,7 @@ typedef struct {
   /* As given, and judged once the machine is known: a Spectrum refuses any
      value, a good one or not. */
   const char *crtc_type;
+  const char *drive_b_heads; /* for the drive on connector B */
   long frames;
   step_t steps[MOST_STEPS];
   size_t step_count;
@@ -272,11 +273,13 @@ static void print_usage(FILE *out) {
   fprintf(out, "  --tape PATH         put this TZX, CDT or TAP image in the deck\n");
   fprintf(out, "                        a TAP carries the Spectrum ROM's timings alone\n");
   fprintf(out, "  --disc PATH         put this DSK image in drive A\n");
-  fprintf(out, "  --disc-b PATH       and this one in drive B\n");
+  fprintf(out, "  --disc-b PATH       and this one in a drive on B, with two heads\n");
+  fprintf(out, "                        unless --drive-b says otherwise\n");
+  fprintf(out, "  --drive-b HEADS     connect a drive with 1 or 2 heads to B\n");
   fprintf(out, "  --save-disc PATH    write drive A's disc here when done\n");
   fprintf(out, "\n");
   fprintf(out, "  a CPC alone does --crtc-type, --writes, --disc, --disc-b,\n");
-  fprintf(out, "  --save-disc and --sixty-hz.\n\n");
+  fprintf(out, "  --drive-b, --save-disc and --sixty-hz.\n\n");
   fprintf(out, "  --full-raster       the whole beam path, sync and blanking and all\n");
   fprintf(out, "  --no-double         one image line per raster line, squashed\n");
 }
@@ -374,6 +377,8 @@ static bool parse_options(int argc, char **argv, int from, options_t *options) {
       options->disc_paths[0] = value;
     } else if (strcmp(argument, "--disc-b") == 0) {
       options->disc_paths[1] = value;
+    } else if (strcmp(argument, "--drive-b") == 0) {
+      options->drive_b_heads = value;
     } else if (strcmp(argument, "--save-disc") == 0) {
       options->save_disc_path = value;
     } else if (strcmp(argument, "--frames") == 0) {
@@ -1031,6 +1036,7 @@ static bool spectrum_refuses(const options_t *options) {
   } unsupported[] = {
       {options->writes_path != NULL, "--writes"},
       {options->disc_paths[0] != NULL || options->disc_paths[1] != NULL, "--disc"},
+      {options->drive_b_heads != NULL, "--drive-b"},
       {options->save_disc_path != NULL, "--save-disc"},
       {!options->fifty_hz, "--sixty-hz"},
   };
@@ -1236,11 +1242,27 @@ static bool crtc_type_chosen(const char *given, uint8_t *type) {
   return true;
 }
 
+static bool drive_b_heads_chosen(const options_t *options, uint8_t *heads) {
+  const char *given = options->drive_b_heads;
+  if (given == NULL) {
+    *heads = options->disc_paths[1] != NULL ? 2 : 0;
+    return true;
+  }
+  if ((given[0] != '1' && given[0] != '2') || given[1] != '\0') {
+    fprintf(stderr, "--drive-b wants 1 or 2 heads, not %s\n", given);
+    return false;
+  }
+  *heads = (uint8_t)(given[0] - '0');
+  return true;
+}
+
 /* One machine per kind, each with its own run: they share the options, the
    rendering and the file handling, and nothing else. */
 static int run_cpc(const options_t *options) {
   uint8_t crtc_type = 0;
-  if (!crtc_type_chosen(options->crtc_type, &crtc_type)) {
+  uint8_t drive_b_heads = 0;
+  if (!crtc_type_chosen(options->crtc_type, &crtc_type) ||
+      !drive_b_heads_chosen(options, &drive_b_heads)) {
     return 1;
   }
   if (options->save_disc_path != NULL && options->disc_paths[0] == NULL) {
@@ -1254,7 +1276,7 @@ static int run_cpc(const options_t *options) {
   }
   /* The disc interface brings its own ROM, as upper ROM 7. */
   bool disc_interface = options->machine->disc_interface || options->disc_paths[0] != NULL ||
-                        options->disc_paths[1] != NULL;
+                        options->disc_paths[1] != NULL || options->drive_b_heads != NULL;
   static uint8_t amsdos[0x4000];
   if (disc_interface && !load_rom(options->rom_directory, "amsdos.rom", amsdos, sizeof amsdos)) {
     return 1;
@@ -1285,6 +1307,9 @@ static int run_cpc(const options_t *options) {
   if (disc_interface) {
     cpc_fit_disc_interface(cpc, true);
     cpc_set_upper_rom(cpc, 7, amsdos);
+  }
+  if (drive_b_heads != 0) {
+    cpc_connect_drive(cpc, 1, drive_b_heads);
   }
   cpc_connect_monitor(cpc, framebuffer);
   cpc_set_links(cpc, options->fifty_hz, CPC_MANUFACTURER_AMSTRAD);
@@ -1446,6 +1471,7 @@ static int run_machine(int argc, char **argv, bool from_snapshot) {
       .snapshot_path = NULL,
       .save_path = NULL,
       .disc_paths = {NULL, NULL},
+      .drive_b_heads = NULL,
       .save_disc_path = NULL,
       .frames = -1,
       .step_count = 0,
