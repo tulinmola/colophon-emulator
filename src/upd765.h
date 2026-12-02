@@ -33,14 +33,29 @@
  * fault; it is what every read on such a board looks like, and the
  * operating system tests for it.
  *
+ * Two of the pins facing the drives take two inputs each, told apart by
+ * RW/SEEK, low for read/write and high for seek: WPRT/2SIDE is write
+ * protect in read/write mode and two side in seek mode, FLT/TRK0 a fault or
+ * track 0. On Amstrad's CPC interfaces, the 664's, the 6128's and the
+ * DDI-1's, WPRT/2SIDE is fed from WRITE PROTECT alone and FLT/TRK0 from
+ * TRACK 0 through a gate RW/SEEK opens, and that wiring is what is
+ * modelled: TS copies WP, and ST3 never shows a fault.
+ *
  * What is not modelled: DMA mode, which the boards cannot use, is taken
  * as non-DMA mode except that EXM stays low; the µs the chip takes between
  * a command byte and the next RQM, and between execution and result; the
  * Version command, which this revision of the part does not have; the
- * Scans' result table, which is approximated; and DTL on a write, which
- * always takes the whole field from the processor. A format the medium has
- * no room for is reported as not writeable, the nearest thing the chip can
- * say.
+ * Scans' result table, which is approximated; DTL on a write, which
+ * always takes the whole field from the processor; two changes of READY
+ * on a unit before Sense Interrupt Status collects the first: the second
+ * is found only at the first poll the chip makes idle after that, so a
+ * program asking at once reads the first, where a 6128 Plus gave one
+ * interrupt carrying the second's state; and two seeks the same way at
+ * once through two units wired to one drive: every step of both moves its
+ * head here, so two from 20 to 5 leave it at 0, where Kevin Thacker's
+ * table for a D765AC-2 shows it at 5, which none of the sources here
+ * explains. A format the medium has no room for is reported as not
+ * writeable, the nearest thing the chip can say.
  *
  * Sources:
  * - µPD765A/µPD765B datasheet (NEC), mirrored at
@@ -48,8 +63,16 @@
  *   name here comes from: the command set and its byte counts, the phases,
  *   the main status register, ST0-ST3 bit by bit, the meaning of MT, MF and
  *   SK, N and DTL, EOT, the 77-step limit of Recalibrate, the polling of
- *   READY and the interrupt it raises, and the doubling of every timing at
- *   4MHz.
+ *   READY and the interrupt it raises, the doubling of every timing at
+ *   4MHz, and the two inputs each of WPRT/2SIDE and FLT/TRK0 that RW/SEEK
+ *   chooses between.
+ * - The CPC664 and CPC6128 service manuals and the DDI-1's (Amstrad),
+ *   https://archive.org/details/amstrad-cpc-664-service-manual,
+ *   https://archive.org/details/Amstrad_CPC6128_Service_Manual_1985_Amstrad_Consumer_Electronics_a
+ *   and https://cpcrulez.fr/hardware-service_manual-dd1_fd1.htm —
+ *   WPRT/2SIDE fed from the drive's WRITE PROTECT alone, and FLT/TRK0 from
+ *   its TRACK 0 through an AND gate with RW/SEEK, on all three interface
+ *   sheets.
  * - "Floppy disc controller and Floppy disc drives" (Kevin Thacker's
  *   cpctech), https://cpctech.cpcwiki.de/docs/fdc.html — INT and DRQ left
  *   unconnected on the Amstrad interface, and the 4MHz clock.
@@ -62,6 +85,24 @@
  *   tested as a normal end or an abnormal one carrying EN, interrupts
  *   drained by Sense Interrupt Status until one comes back invalid, and
  *   the step rate it programs.
+ * - Kevin Thacker's controller tests, from Arnold's test programs
+ *   (mirrored by Andre Weissflog),
+ *   https://github.com/floooh/emu-info/tree/93d132f/tests/cpc/acid/disc —
+ *   programs for real machines and the results they expect. In fdc_wp,
+ *   under "D765AC-2 results", Sense Drive Status on a protected disc:
+ *   "%01001000" masked, "%01101000" whole, WP and TS together. In
+ *   fdc_gen, "run on a real computer with a real drive", a writeable disc
+ *   at track 0: "&10" with the motor off, "&30" with it on, track 0 and
+ *   no fault, and unit 2 "&12" and "&32". In fdc_poweron, "Tested on
+ *   6128Plus" with a Zilog part named there "Z7065A", the motor started
+ *   and stopped before anything asked, then four Sense Interrupt Status:
+ *   "&c8,&00", "&ca,&00", "&80", "&80". In fdc_seek, whose tables for a
+ *   D765AC-2 in its two-unit tests, unlike its default ones, give the
+ *   cylinders its code seeks to, one drive on units 0 and 2 at cylinder
+ *   20, a seek through unit 0 to 15 and at once one through unit 2 to 24:
+ *   "&22" at "&18" first, "&20" at "&0f" after, and Read ID at "&13"
+ *   through either; two seeks through them from 20 to 5: "&05" for each,
+ *   and Read ID at "&5".
  * - MAME, src/devices/machine/upd765.cpp, and Arnold, src/cpc/fdc.c — two
  *   independent implementations agreeing that a read ending at EOT without
  *   terminal count leaves C, H, R and N as they were, and that a change of
@@ -237,7 +278,8 @@ typedef struct {
 /* Reset. Nothing is in progress and no drive is wired. */
 void upd765_init(upd765_t *fdc);
 
-/* Wire a drive to a unit select. */
+/* Wire a drive to a unit select. A board that leaves US1 unconnected wires
+ * each of its drives to two. */
 void upd765_attach(upd765_t *fdc, uint8_t unit, drive_t *drive);
 
 /* The bus. A read with A0 low is the main status register; with it high,
@@ -250,8 +292,8 @@ void upd765_write(upd765_t *fdc, upd765_selection selection, uint8_t byte);
 /* The TC pin. Held high, a transfer ends with the sector in hand. */
 void upd765_set_terminal_count(upd765_t *fdc, bool high);
 
-/* One microsecond, for the chip and for every drive wired to it whose
- * motor is on. */
+/* One microsecond of the chip. The drives wired to it are not its to turn:
+ * whoever owns them ticks each one once, before this. */
 void upd765_tick(upd765_t *fdc);
 
 #endif

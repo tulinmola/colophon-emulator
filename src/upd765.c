@@ -210,14 +210,11 @@ static void sense_drive_status(upd765_t *fdc) {
     if (drive_track_zero(drive)) {
       st3 |= UPD765_ST3_T0;
     }
-    if (drive_two_sided(drive)) {
-      st3 |= UPD765_ST3_TS;
-    }
     if (drive_ready(drive)) {
       st3 |= UPD765_ST3_RY;
     }
     if (drive_write_protected(drive)) {
-      st3 |= UPD765_ST3_WP;
+      st3 |= UPD765_ST3_WP | UPD765_ST3_TS;
     }
   }
   fdc->result[0] = st3;
@@ -944,11 +941,6 @@ static void run_execution(upd765_t *fdc) {
 }
 
 void upd765_tick(upd765_t *fdc) {
-  for (uint8_t unit = 0; unit < UPD765_UNITS; unit++) {
-    if (fdc->drives[unit] != NULL && fdc->drives[unit]->motor) {
-      drive_tick(fdc->drives[unit]);
-    }
-  }
   poll_drives(fdc);
   run_seeks(fdc);
   run_head(fdc);

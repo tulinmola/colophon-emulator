@@ -993,8 +993,56 @@ static void the_disc_interface_decodes_its_two_ports(void) {
   TEST_CHECK(cpc.drives[1].motor);
   TEST_EQUAL(cpc_peek(&cpc, 0x4000), UPD765_MSR_RQM | UPD765_MSR_CB); /* one byte in */
   TEST_EQUAL(cpc_peek(&cpc, 0x4001), UPD765_MSR_RQM | UPD765_MSR_DIO | UPD765_MSR_CB);
-  TEST_EQUAL(cpc_peek(&cpc, 0x4002), UPD765_ST3_T0);  /* no disc: not ready, at track 0 */
+  TEST_EQUAL(cpc_peek(&cpc, 0x4002), /* no disc: not ready, protected, at track 0 */
+             UPD765_ST3_WP | UPD765_ST3_TS | UPD765_ST3_T0);
   TEST_EQUAL(cpc_peek(&cpc, 0x4003), UPD765_MSR_RQM); /* idle again after the one byte */
+}
+
+/* "the two disc drives being accessed as drives 0 (zero) and 1 (one) and
+   again as drives 2 and 3" (SOFT 968, Appendix I). Nothing in A and a
+   writeable disc in B make the two drives answer differently. */
+static void units_two_and_three_reach_drives_a_and_b_again(void) {
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  static floppy_t writeable_disc;
+  floppy_init(&writeable_disc);
+  cpc_insert_disc(&cpc, 1, &writeable_disc);
+  const uint8_t program[] = {
+      0x01, 0x7F, 0xFB, /* LD BC,&FB7F — the data register */
+      0x21, 0x00, 0x40, /* LD HL,&4000 */
+      0x16, 0x00,       /* LD D,0 — the unit */
+      0x3E, 0x04,       /* loop: LD A,4 — Sense Drive Status */
+      0xED, 0x79,       /* OUT (C),A */
+      0xED, 0x51,       /* OUT (C),D */
+      0xED, 0x78,       /* IN A,(C): ST3 */
+      0x77,             /* LD (HL),A */
+      0x23,             /* INC HL */
+      0x14,             /* INC D */
+      0x7A,             /* LD A,D */
+      0xFE, 0x04,       /* CP 4 */
+      0x20, 0xF0,       /* JR NZ,loop */
+      0x76,             /* HALT */
+  };
+  rom_program(program, sizeof program);
+  TEST_CHECK(run_to_halt());
+  uint8_t drive_a = cpc_peek(&cpc, 0x4000);
+  uint8_t drive_b = cpc_peek(&cpc, 0x4001);
+  TEST_EQUAL(drive_a, UPD765_ST3_WP | UPD765_ST3_TS | UPD765_ST3_T0);
+  TEST_EQUAL(drive_b, UPD765_ST3_T0 | 1);
+  TEST_EQUAL(cpc_peek(&cpc, 0x4002), drive_a | 2);
+  TEST_EQUAL(cpc_peek(&cpc, 0x4003), drive_b | 2);
+}
+
+/* One byte past the head every 32µs, though two units reach the drive. */
+static void a_disc_turns_once_however_many_units_reach_it(void) {
+  power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
+  static floppy_t disc;
+  floppy_init(&disc);
+  cpc_insert_disc(&cpc, 0, &disc);
+  drive_set_motor(&cpc.drives[0], true);
+  run_ticks(CPC_TICKS_PER_MILLISECOND / 1000L * FLOPPY_MICROSECONDS_PER_BYTE * 100);
+  TEST_EQUAL(cpc.drives[0].position, 100);
 }
 
 /* Without the interface those addresses are nobody's, and float. */
@@ -1426,6 +1474,8 @@ int main(void) {
   TEST_RUN(poke_lands_beneath_the_rom);
   TEST_RUN(in_a_writes_the_crtc_register_the_accumulator_holds);
   TEST_RUN(the_disc_interface_decodes_its_two_ports);
+  TEST_RUN(units_two_and_three_reach_drives_a_and_b_again);
+  TEST_RUN(a_disc_turns_once_however_many_units_reach_it);
   TEST_RUN(without_the_interface_the_ports_float);
   TEST_RUN(a_copied_machine_runs_as_the_one_it_was_copied_from);
   return TEST_REPORT("cpc");

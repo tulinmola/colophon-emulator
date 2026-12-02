@@ -125,9 +125,11 @@ static void build_two_sided_disc(void) {
   TEST_CHECK(dsk_read(&two_sided, two_sided_image, swap_length, &problem));
 }
 
-/* The chip turns the drives wired to it. */
+/* Drives before the chip, as upd765.h asks. */
 static void tick(uint32_t microseconds) {
   while (microseconds-- > 0) {
+    drive_tick(&drive_a);
+    drive_tick(&drive_b);
     upd765_tick(&fdc);
   }
 }
@@ -701,6 +703,10 @@ static void recalibrate_gives_up_after_77_steps(void) {
   TEST_EQUAL(result[0], UPD765_ST0_SE | UPD765_ST0_EC);
 }
 
+/* TS is WP over again, whatever the heads: "%01101000" for a protected
+   disc off track 0 (Kevin Thacker's write protect test), and from his drive
+   test "write protected and two side when out", "3.5" (wp=two side)" and
+   "not connected: reports nothing". */
 static void sense_drive_status_reads_the_lines(void) {
   power_on();
   const uint8_t sense_a[2] = {0x04, 0x00};
@@ -712,11 +718,20 @@ static void sense_drive_status_reads_the_lines(void) {
   floppy.write_protected = true;
   send(sense_a, 2);
   TEST_EQUAL(collect(result, sizeof result), 1);
-  TEST_EQUAL(result[0], UPD765_ST3_RY | UPD765_ST3_WP);
-  const uint8_t sense_b[2] = {0x04, 0x05}; /* head 1, unit 1: two-sided, empty */
+  TEST_EQUAL(result[0], UPD765_ST3_RY | UPD765_ST3_WP | UPD765_ST3_TS);
+  const uint8_t sense_b[2] = {0x04, 0x05}; /* head 1, unit 1: two heads, empty */
   send(sense_b, 2);
   TEST_EQUAL(collect(result, sizeof result), 1);
-  TEST_EQUAL(result[0], UPD765_ST3_TS | UPD765_ST3_T0 | UPD765_ST3_HD | 1);
+  TEST_EQUAL(result[0], UPD765_ST3_WP | UPD765_ST3_TS | UPD765_ST3_T0 | UPD765_ST3_HD | 1);
+  build_two_sided_disc();
+  drive_insert(&drive_b, &two_sided);
+  send(sense_b, 2);
+  TEST_EQUAL(collect(result, sizeof result), 1);
+  TEST_EQUAL(result[0], UPD765_ST3_T0 | UPD765_ST3_HD | 1);
+  const uint8_t sense_nothing[2] = {0x04, 0x03};
+  send(sense_nothing, 2);
+  TEST_EQUAL(collect(result, sizeof result), 1);
+  TEST_EQUAL(result[0], 3);
 }
 
 /* Between commands the drives are polled, and a change of READY leaves an
@@ -941,6 +956,101 @@ static void a_ready_change_waits_behind_a_pending_interrupt(void) {
   TEST_EQUAL(result[0], UPD765_ST0_READY_CHANGED | UPD765_ST0_NR);
 }
 
+/* One drive wired to units 0 and 2, as a board with US1 unconnected wires
+   it. The chip polls all four units, so the drive's change of READY is
+   found at both, in the bytes a 6128 Plus reported, there after the motor
+   started and stopped (upd765.h); and it keeps a present cylinder for
+   each, so a seek through unit 2 moves the head without moving unit 0's
+   count. */
+static void one_drive_at_two_units(void) {
+  power_on();
+  upd765_attach(&fdc, 2, &drive_a);
+  drain_interrupts();
+  drive_set_motor(&drive_a, false);
+  tick(2100);
+  const uint8_t sense[1] = {0x08};
+  uint8_t result[2];
+  send(sense, 1);
+  TEST_EQUAL(collect(result, sizeof result), 2);
+  TEST_EQUAL(result[0], UPD765_ST0_READY_CHANGED | UPD765_ST0_NR);
+  send(sense, 1);
+  TEST_EQUAL(collect(result, sizeof result), 2);
+  TEST_EQUAL(result[0], UPD765_ST0_READY_CHANGED | UPD765_ST0_NR | 2);
+  send(sense, 1);
+  TEST_EQUAL(collect(result, sizeof result), 1);
+  TEST_EQUAL(result[0], UPD765_ST0_INVALID);
+
+  drive_set_motor(&drive_a, true);
+  wait_for_ready(&drive_a);
+  drain_interrupts();
+  send(amsdos_specify, sizeof amsdos_specify);
+  const uint8_t seek_2[3] = {0x0F, 0x02, 3};
+  send(seek_2, 3);
+  tick(4 * 12000 + 100);
+  TEST_EQUAL(drive_a.cylinder, 3);
+  send(sense, 1);
+  TEST_EQUAL(collect(result, sizeof result), 2);
+  TEST_EQUAL(result[0], UPD765_ST0_SE | 2);
+  TEST_EQUAL(result[1], 3);
+  const uint8_t seek_0[3] = {0x0F, 0x00, 3};
+  send(seek_0, 3);
+  tick(4 * 12000 + 100);
+  TEST_EQUAL(drive_a.cylinder, 6);
+  send(sense, 1);
+  TEST_EQUAL(collect(result, sizeof result), 2);
+  TEST_EQUAL(result[0], UPD765_ST0_SE);
+  TEST_EQUAL(result[1], 3);
+}
+
+/* Sense Interrupt Status until it reports an interrupt rather than
+   invalid, as Kevin Thacker's wait_fdd_interrupt does. */
+static uint8_t wait_for_interrupt(uint8_t result[2]) {
+  const uint8_t sense[1] = {0x08};
+  for (uint32_t waited = 0; waited < 1000000; waited += 100) {
+    send(sense, 1);
+    if (collect(result, 2) == 2) {
+      return result[0];
+    }
+    tick(100);
+  }
+  TEST_FAIL("no interrupt came");
+  return UPD765_ST0_INVALID;
+}
+
+/* Kevin Thacker's seek test (upd765.h): drive A at cylinder 20 through
+   units 0 and 2, then a seek through unit 0 to 15 and at once one through
+   unit 2 to 24. His table for a D765AC-2 reports unit 2's seek first,
+   "&22" at "&18", then unit 0's, "&20" at "&0f", and Read ID through
+   either at "&13", 19. Every step of both moves the head here, 20 - 5 + 4,
+   so it stands there too. His Specify is the one here. */
+static void two_seeks_at_once_step_one_drive(void) {
+  power_on();
+  upd765_attach(&fdc, 2, &drive_a);
+  drain_interrupts();
+  send(amsdos_specify, sizeof amsdos_specify);
+  uint8_t result[2];
+  const uint8_t unit_0_to_20[3] = {0x0F, 0x00, 20};
+  send(unit_0_to_20, 3);
+  TEST_EQUAL(wait_for_interrupt(result), UPD765_ST0_SE);
+  const uint8_t recalibrate_2[2] = {0x07, 0x02};
+  send(recalibrate_2, 2);
+  TEST_EQUAL(wait_for_interrupt(result), UPD765_ST0_SE | 2);
+  const uint8_t unit_2_to_20[3] = {0x0F, 0x02, 20};
+  send(unit_2_to_20, 3);
+  TEST_EQUAL(wait_for_interrupt(result), UPD765_ST0_SE | 2);
+  TEST_EQUAL(drive_a.cylinder, 20);
+
+  const uint8_t unit_0_to_15[3] = {0x0F, 0x00, 15};
+  const uint8_t unit_2_to_24[3] = {0x0F, 0x02, 24};
+  send(unit_0_to_15, 3);
+  send(unit_2_to_24, 3);
+  TEST_EQUAL(wait_for_interrupt(result), UPD765_ST0_SE | 2);
+  TEST_EQUAL(result[1], 0x18);
+  TEST_EQUAL(wait_for_interrupt(result), UPD765_ST0_SE);
+  TEST_EQUAL(result[1], 0x0F);
+  TEST_EQUAL(drive_a.cylinder, 0x13);
+}
+
 /* Read a Track reads on past a failed check, noting it, and past an
    identity that is not the one asked for. */
 static void read_track_reads_on_past_a_failed_check(void) {
@@ -1091,6 +1201,8 @@ int main(void) {
   TEST_RUN(a_seek_under_a_read_moves_the_search);
   TEST_RUN(the_overrun_window_is_one_byte_time);
   TEST_RUN(a_ready_change_waits_behind_a_pending_interrupt);
+  TEST_RUN(one_drive_at_two_units);
+  TEST_RUN(two_seeks_at_once_step_one_drive);
   TEST_RUN(read_track_reads_on_past_a_failed_check);
   TEST_RUN(read_id_reports_an_identity_that_fails_its_check);
   TEST_RUN(a_field_of_the_wrong_length_fails_its_check);

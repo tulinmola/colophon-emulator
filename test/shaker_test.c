@@ -198,7 +198,7 @@ static void build_glyph_index(void) {
 }
 
 /* The machine is file-scope because the controller's pointers to its drives
-   point into it: cpc_init sets fdc.drives[unit] to &cpc.drives[unit], so a
+   point into it: cpc_init points each unit at one of cpc.drives, so a
    copy of the structure holds addresses inside the original. That is what
    makes the save and restore below a round trip rather than a clone — a
    saved copy is not a usable machine, and the day this becomes a local or

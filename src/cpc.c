@@ -410,8 +410,12 @@ void cpc_init(cpc_t *cpc, uint8_t *ram, uint32_t ram_size, const uint8_t *lower_
   drive_init(&cpc->drives[0], 1);
   drive_init(&cpc->drives[1], 2);
   upd765_init(&cpc->fdc);
+  /* US1 is left unconnected and the drive selects come from US0 alone, so
+     units 2 and 3 reach drives A and B again. */
   upd765_attach(&cpc->fdc, 0, &cpc->drives[0]);
   upd765_attach(&cpc->fdc, 1, &cpc->drives[1]);
+  upd765_attach(&cpc->fdc, 2, &cpc->drives[0]);
+  upd765_attach(&cpc->fdc, 3, &cpc->drives[1]);
   cpc->fifty_hz = true;
   cpc->manufacturer = CPC_MANUFACTURER_AMSTRAD;
   cpc->ram = ram;
@@ -569,8 +573,10 @@ uint64_t cpc_tick(cpc_t *cpc) {
     monitor_receive(&cpc->monitor, cpc->character_held, cpc->character_held_from,
                     cpc->character_held_csync);
     /* The controller counts in microseconds, which is the character
-       clock, and turns the drives. */
+       clock; the discs turn on it too. */
     if (cpc->disc_interface) {
+      drive_tick(&cpc->drives[0]);
+      drive_tick(&cpc->drives[1]);
       upd765_tick(&cpc->fdc);
     }
     /* The sound chip's clock pin is the net the circuit diagrams label

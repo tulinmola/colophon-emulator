@@ -75,7 +75,7 @@ bool drive_ready(const drive_t *drive) {
 bool drive_track_zero(const drive_t *drive) { return drive->cylinder == 0; }
 
 bool drive_write_protected(const drive_t *drive) {
-  return drive->floppy != NULL && drive->floppy->write_protected;
+  return drive->floppy == NULL || drive->floppy->write_protected;
 }
 
 bool drive_two_sided(const drive_t *drive) { return drive->heads > 1; }

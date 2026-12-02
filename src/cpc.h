@@ -58,7 +58,20 @@
  *   interface circuit in all three, on which /DACK is held high, and the
  *   controller's TC is wired to its RESET, the pair drawn low in operation,
  *   so terminal count rises only with a reset. Nothing here resets the
- *   controller after power-on, so the pin is never raised.
+ *   controller after power-on, so the pin is never raised. US1 ends
+ *   unconnected on all three and both drive selects are made from US0; the
+ *   DDI-1's ribbon is drawn with a socket for drive A and one for B.
+ * - SOFT 968, Amstrad's firmware manual for the CPCs,
+ *   https://archive.org/details/SOFT968TheAmstrad6128FirmwareManual —
+ *   Appendix I, which covers the DDI-1, the 664 and the 6128 alike: "Only
+ *   two disc drives are supported, since the US1 line from the µPD765A is
+ *   ignored. This results in the two disc drives being accessed as drives 0
+ *   (zero) and 1 (one) and again as drives 2 and 3."
+ * - Kevin Thacker's drive test, from Arnold's test programs (mirrored by
+ *   Andre Weissflog),
+ *   https://github.com/floooh/emu-info/blob/93d132f/tests/cpc/acid/disc/drivetest/drivetest.asm
+ *   — his note under ";; 6128 and 6128Plus?:", "drive 1 (3.5) not
+ *   connected: reports nothing", where drive B here is always there.
  */
 #ifndef COLOPHON_CPC_H
 #define COLOPHON_CPC_H
@@ -187,7 +200,9 @@ typedef struct {
   /* The disc interface: built into the 664 and 6128, plugged into a 464
      as the DDI-1. Absent, its ports are nobody's and float. Drive A is the
      machine's own one-headed 3" drive; B is the connector for a second
-     drive, given two heads here. The motor port turns both. */
+     drive, given two heads here and always there, so a program asking
+     finds an empty drive where a CPC with nothing on that connector
+     "reports nothing". The motor port turns both. */
   bool disc_interface;
   drive_t drives[2];
   upd765_t fdc;

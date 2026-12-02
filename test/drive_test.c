@@ -190,13 +190,18 @@ static void side_select_needs_a_second_head(void) {
   TEST_CHECK(!drive.side);
 }
 
-static void write_protect_is_the_discs(void) {
+/* With no disc in, a 3" drive is "write protected" (Kevin Thacker's drive
+   test, cited in drive.h); with one in, the disc's tab decides. */
+static void write_protect_holds_without_a_writeable_disc(void) {
   drive_init(&drive, 1);
-  TEST_CHECK(!drive_write_protected(&drive));
+  TEST_CHECK(drive_write_protected(&drive));
   floppy_mount(&floppy, image, sizeof image);
   drive_insert(&drive, &floppy);
   TEST_CHECK(!drive_write_protected(&drive));
   floppy.write_protected = true;
+  TEST_CHECK(drive_write_protected(&drive));
+  floppy.write_protected = false;
+  drive_insert(&drive, NULL);
   TEST_CHECK(drive_write_protected(&drive));
 }
 
@@ -209,6 +214,6 @@ int main(void) {
   TEST_RUN(a_stopped_motor_stops_the_disc);
   TEST_RUN(the_head_steps_within_the_medium);
   TEST_RUN(side_select_needs_a_second_head);
-  TEST_RUN(write_protect_is_the_discs);
+  TEST_RUN(write_protect_holds_without_a_writeable_disc);
   return TEST_REPORT("drive");
 }
