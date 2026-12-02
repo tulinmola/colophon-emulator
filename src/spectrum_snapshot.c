@@ -1047,7 +1047,7 @@ bool spectrum_snapshot_load_szx(spectrum_t *spectrum, const uint8_t *bytes, size
   if (refusal == NULL) {
     refusal = misfit(spectrum, memory);
   }
-  szx_blocks found;
+  szx_blocks found = {0};
   if (refusal == NULL) {
     refusal = szx_find(bytes, length, &found);
   }

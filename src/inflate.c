@@ -292,12 +292,13 @@ static const char *expand_dynamic(inflation *stream) {
      length code, which can then hold only the end of the block. */
   code literals;
   int left = build(&literals, lengths, literal_count);
-  if (left < 0 || (left > 0 && literal_count != literals.count[0] + literals.count[1])) {
+  if (left < 0 || (left > 0 && literal_count != (unsigned)literals.count[0] + literals.count[1])) {
     return "holds a zlib stream whose literal and length code is over-full or incomplete";
   }
   code distances;
   left = build(&distances, lengths + literal_count, distance_count);
-  if (left < 0 || (left > 0 && distance_count != distances.count[0] + distances.count[1])) {
+  if (left < 0 ||
+      (left > 0 && distance_count != (unsigned)distances.count[0] + distances.count[1])) {
     return "holds a zlib stream whose distance code is over-full or incomplete";
   }
   return expand_codes(stream, &literals, &distances);
