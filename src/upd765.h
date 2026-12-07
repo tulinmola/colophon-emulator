@@ -50,11 +50,14 @@
  * on a unit before Sense Interrupt Status collects the first: the second
  * is found only at the first poll the chip makes idle after that, so a
  * program asking at once reads the first, where a 6128 Plus gave one
- * interrupt carrying the second's state; and two seeks the same way at
- * once through two units wired to one drive: every step of both moves its
- * head here, so two from 20 to 5 leave it at 0, where Kevin Thacker's
- * table for a D765AC-2 shows it at 5, which none of the sources here
- * explains. A format the medium has no room for is reported as not
+ * interrupt carrying the second's state; a Read ID on a drive that is not
+ * ready, which answers C, H, R and N as they were, where Kevin Thacker's
+ * table for a Z0765A and a UM8272 shows the cylinder sought as C and 1 as
+ * R, and his table for a D765AC-2 repeats another test's rows; and two
+ * seeks the same way at once through two units wired to one drive: every
+ * step of both moves its head here, so two from 20 to 5 leave it at 0,
+ * where his table for a D765AC-2 shows it at 5, which none of the sources
+ * here explains. A format the medium has no room for is reported as not
  * writeable, the nearest thing the chip can say.
  *
  * Sources:
@@ -93,16 +96,32 @@
  *   "%01001000" masked, "%01101000" whole, WP and TS together. In
  *   fdc_gen, "run on a real computer with a real drive", a writeable disc
  *   at track 0: "&10" with the motor off, "&30" with it on, track 0 and
- *   no fault, and unit 2 "&12" and "&32". In fdc_poweron, "Tested on
- *   6128Plus" with a Zilog part named there "Z7065A", the motor started
- *   and stopped before anything asked, then four Sense Interrupt Status:
- *   "&c8,&00", "&ca,&00", "&80", "&80". In fdc_seek, whose tables for a
- *   D765AC-2 in its two-unit tests, unlike its default ones, give the
- *   cylinders its code seeks to, one drive on units 0 and 2 at cylinder
- *   20, a seek through unit 0 to 15 and at once one through unit 2 to 24:
- *   "&22" at "&18" first, "&20" at "&0f" after, and Read ID at "&13"
- *   through either; two seeks through them from 20 to 5: "&05" for each,
- *   and Read ID at "&5".
+ *   no fault, and unit 2 "&12" and "&32"; and, in tests its list leaves
+ *   commented out, Read ID finding no address mark. Under
+ *   "d765a_res_read_id_unform", at cylinder 8, which its code reaches for
+ *   a D765AC-2 through read2_id_res, a Read Data before each Read ID, of
+ *   which it sends two: "&40", "&01", "&00", then "&10,8,2,5",
+ *   "&11,8,2,4" and "&12,8,2,3", noted "C = previous C", "H = track",
+ *   "R = 2" and "N = previous read N"; under "res_read_id_fm_mfm", the
+ *   table left to a chip that is neither a Z0765A nor a UM8272, a Read ID
+ *   in FM at cylinder 28: "&12,&1c,2,3" three times. upd765.c answers so,
+ *   taking PCN for the track, which the tests cannot tell from NCN.
+ *   Beside those rows, the tables for a Z0765A and a UM8272 have the
+ *   track as C and 1 as R, with the drive not ready as well
+ *   ("read id not ready", which the list runs), where the D765AC-2's
+ *   table repeats its rows for cylinder 8 after a seek to 28. In
+ *   fdc_poweron, "Tested on 6128Plus" with a Zilog part named there
+ *   "Z7065A", the motor started and stopped before anything asked, then
+ *   four Sense Interrupt Status: "&c8,&00", "&ca,&00", "&80", "&80". In
+ *   fdc_seek, whose tables for a D765AC-2 in its two-unit tests, unlike
+ *   its default ones, give the cylinders its code seeks to, one drive on
+ *   units 0 and 2 at cylinder 20, a seek through unit 0 to 15 and at once
+ *   one through unit 2 to 24: "&22" at "&18" first, "&20" at "&0f" after,
+ *   and Read ID at "&13" through either; two seeks through them from 20
+ *   to 5: "&05" for each, and Read ID at "&5". In fdc_read, "run on a
+ *   real computer with a real drive. (Slow 3inch drive)", a Read Data
+ *   asking for C 3, H 0, R &40 and N 2, a sector not on the track: no
+ *   data, and "&3,&00,&40,2" back.
  * - MAME, src/devices/machine/upd765.cpp, and Arnold, src/cpc/fdc.c — two
  *   independent implementations agreeing that a read ending at EOT without
  *   terminal count leaves C, H, R and N as they were, and that a change of

@@ -73,6 +73,8 @@ static void end_track(void) {
   image[0x34 + track_count++] = (uint8_t)(length / 256);
 }
 
+static void add_unformatted_track(void) { image[0x34 + track_count++] = 0; }
+
 /* Four cylinders. The first is plain, interleaved the way the DATA format
    is; the second holds the sectors protections are made of; the third an
    8K sector and one behind it; the fourth is empty of sectors, and there
@@ -375,6 +377,9 @@ static void a_sector_that_is_not_there_is_no_data(void) {
   TEST_EQUAL(result[0], UPD765_ST0_ABNORMAL);
   TEST_EQUAL(result[1], UPD765_ST1_ND);
   TEST_EQUAL(result[2], 0);
+  /* The identity asked for comes back, as in Kevin Thacker's fdc_read
+     (upd765.h). */
+  TEST_CHECK(memcmp(result + 3, read_data_command(0xC9, 0xC9) + 2, 4) == 0);
   /* Two passes of the index: between one and two revolutions of looking. */
   TEST_CHECK(took > 200000);
   TEST_CHECK(took < 404000 + 4000);
@@ -399,6 +404,7 @@ static void what_is_missing_decides_the_flags(void) {
   TEST_EQUAL(execute(data, sizeof data, NULL, 0, NULL, 0), 0);
   TEST_EQUAL(collect(result, sizeof result), 7);
   TEST_EQUAL(result[1], UPD765_ST1_MA);
+  TEST_EQUAL(result[5], 0xC1);
 
   drive_a.cylinder = 4; /* past the disc */
   send(read_data_command(0xC1, 0xC1), 9);
@@ -612,7 +618,7 @@ static void a_track_never_formatted_takes_a_format(void) {
   begin_track(0);
   add_sector(0, 0xC1, 2, 0, 0, 512, 0x11);
   end_track();
-  image[0x34 + track_count++] = 0; /* cylinder 1 was never formatted */
+  add_unformatted_track();
   TEST_CHECK(dsk_read(&floppy, image, image_length, &problem));
   floppy_give_room(&floppy, sizeof image);
   drive_insert(&drive_a, &floppy);
@@ -1131,6 +1137,83 @@ static void an_fm_read_finds_nothing_on_an_mfm_track(void) {
   TEST_EQUAL(result[1], UPD765_ST1_MA);
 }
 
+static void recalibrate_and_seek(uint8_t cylinder) {
+  uint8_t result[2];
+  const uint8_t recalibrate[2] = {0x07, 0x00};
+  send(recalibrate, 2);
+  TEST_EQUAL(wait_for_interrupt(result), UPD765_ST0_SE);
+  const uint8_t seek[3] = {0x0F, 0x00, cylinder};
+  send(seek, 3);
+  TEST_EQUAL(wait_for_interrupt(result), UPD765_ST0_SE);
+  TEST_EQUAL(result[1], cylinder);
+}
+
+static void read_id_at(uint8_t cylinder, uint8_t command, uint8_t result[7]) {
+  recalibrate_and_seek(cylinder);
+  const uint8_t read_id[2] = {command, 0x00};
+  send(read_id, 2);
+  uint8_t none[1];
+  TEST_EQUAL(execute(none, 0, NULL, 0, NULL, 0), 0);
+  TEST_EQUAL(collect(result, 7), 7);
+}
+
+static void add_track_of_one_sector(const uint8_t identity[4]) {
+  begin_track(identity[0]);
+  add_sector(identity[0], identity[2], identity[3], 0, 0, (size_t)128 << identity[3], 0xE5);
+  image[track_at + 0x18 + 1] = identity[1];
+  end_track();
+}
+
+static void expect_result(const uint8_t result[7], const uint8_t row[7]) {
+  TEST_EQUAL(result[0], row[0]);
+  TEST_EQUAL(result[1], row[1]);
+  TEST_EQUAL(result[2], row[2]);
+  TEST_EQUAL(result[3], row[3]);
+  TEST_EQUAL(result[4], row[4]);
+  TEST_EQUAL(result[5], row[5]);
+  TEST_EQUAL(result[6], row[6]);
+}
+
+/* Read ID at cylinder 16, 17 and 18 in turn, each followed by one where no
+   address mark is found, as Kevin Thacker's read_id_res does. The
+   identities are his disc's and the rows his tables' for a D765AC-2
+   (upd765.h); the rows in FM keep the C and N of the last of the others. */
+static void read_id_with_no_address_mark_reports_the_cylinder_as_h(void) {
+  static const uint8_t identities[4][4] = {
+      {16, 0, 1, 5}, {17, 1, 2, 4}, {18, 2, 3, 3}, {28, 0, 1, 2}};
+  static const uint8_t rows[3][7] = {{0x40, 0x01, 0x00, 0x10, 8, 2, 5},
+                                     {0x40, 0x01, 0x00, 0x11, 8, 2, 4},
+                                     {0x40, 0x01, 0x00, 0x12, 8, 2, 3}};
+  static const uint8_t fm_row[7] = {0x40, 0x01, 0x00, 0x12, 0x1C, 2, 3};
+  const uint8_t read_id_mfm = 0x4A;
+  const uint8_t read_id_fm = 0x0A;
+  power_on();
+  begin_image(29);
+  for (int index = 0; index < 4; index++) {
+    while (track_count < identities[index][0]) {
+      add_unformatted_track();
+    }
+    add_track_of_one_sector(identities[index]);
+  }
+  TEST_CHECK(dsk_read(&floppy, image, image_length, &problem));
+  drive_insert(&drive_a, &floppy);
+  wait_for_ready(&drive_a);
+  drain_interrupts();
+  send(amsdos_specify, sizeof amsdos_specify);
+  uint8_t result[7];
+  for (int row = 0; row < 3; row++) {
+    read_id_at(identities[row][0], read_id_mfm, result);
+    TEST_CHECK(memcmp(result + 3, identities[row], 4) == 0);
+    read_id_at(8, read_id_mfm, result);
+    expect_result(result, rows[row]);
+  }
+  for (int row = 0; row < 3; row++) {
+    read_id_at(identities[row][0], read_id_fm, result);
+    read_id_at(28, read_id_fm, result);
+    expect_result(result, fm_row);
+  }
+}
+
 /* A sector written across the index, as the last on most of Chicago 30s's
    tracks is (a track of 6273 bytes, the last mark at 5745), reads whole:
    the chip reads on through the index, and what passes after it is the
@@ -1207,6 +1290,7 @@ int main(void) {
   TEST_RUN(read_id_reports_an_identity_that_fails_its_check);
   TEST_RUN(a_field_of_the_wrong_length_fails_its_check);
   TEST_RUN(an_fm_read_finds_nothing_on_an_mfm_track);
+  TEST_RUN(read_id_with_no_address_mark_reports_the_cylinder_as_h);
   TEST_RUN(a_sector_across_the_index_reads_whole);
   return TEST_REPORT("upd765");
 }

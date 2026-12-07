@@ -110,6 +110,10 @@ static bool is_scan(const upd765_t *fdc) {
          code(fdc) == SCAN_HIGH_OR_EQUAL;
 }
 
+static bool names_a_sector(const upd765_t *fdc) {
+  return is_read(fdc) || is_write(fdc) || is_scan(fdc) || code(fdc) == READ_TRACK;
+}
+
 /* The result phase: seven bytes for the commands that read or write the
    disc, and the head begins its unload delay. */
 static void finish(upd765_t *fdc) {
@@ -168,9 +172,7 @@ static void begin_execution(upd765_t *fdc) {
   fdc->st0 = fdc->command[AT_UNIT] & (UPD765_ST0_HD | UPD765_ST0_US);
   fdc->st1 = 0;
   fdc->st2 = 0;
-  /* Read ID and Format leave the identity registers to what they find and
-     what they are handed; the rest name a sector. */
-  if (is_read(fdc) || is_write(fdc) || is_scan(fdc) || code(fdc) == READ_TRACK) {
+  if (names_a_sector(fdc)) {
     fdc->c = fdc->command[AT_C];
     fdc->h = fdc->command[AT_H];
     fdc->r = fdc->command[AT_R];
@@ -558,6 +560,12 @@ static void identity_known(upd765_t *fdc) {
    the one asked for is no data. */
 static void search_failed(upd765_t *fdc) {
   fdc->st1 |= fdc->identity_seen ? UPD765_ST1_ND : UPD765_ST1_MA;
+  if (code(fdc) == READ_ID) {
+    /* Kevin Thacker's rows for a D765AC-2 finding no address mark, noted
+       "H = track" and "R = 2", C and N as they were (fdc_gen, upd765.h). */
+    fdc->h = fdc->units[fdc->unit].present;
+    fdc->r = 2;
+  }
   fail(fdc);
 }
 
