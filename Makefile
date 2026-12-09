@@ -36,6 +36,9 @@ PNG_C = cli/png.c
 WAV_C = cli/wav.c
 CLI_C = cli/main.c
 
+# The line art docs/ shows, drawn from the machines.
+DIAGRAMS_C = tools/diagrams.c
+
 # What every host compiles and the machine never sees.
 RESAMPLER_C = lib/resampler.c
 
@@ -76,7 +79,8 @@ Z80_EXERCISER_C = test/z80_exerciser_test.c
 # Taken by wildcard so a file cannot be added and left out of the formatter
 # or the linter.
 HEADERS = $(wildcard src/*.h) $(wildcard lib/*.h) $(wildcard cli/*.h) $(wildcard test/*.h)
-SOURCES = $(wildcard src/*.c) $(wildcard lib/*.c) $(wildcard cli/*.c) $(wildcard test/*.c)
+SOURCES = $(wildcard src/*.c) $(wildcard lib/*.c) $(wildcard cli/*.c) $(wildcard test/*.c) \
+          $(wildcard tools/*.c)
 
 SINGLE_STEP_DATA = test/data/SingleStepTests/z80/v1
 EXERCISER_DATA = test/data/ZEXALL
@@ -121,7 +125,7 @@ OBJDUMP ?= objdump
 CLANG_FORMAT ?= $(shell command -v clang-format 2>/dev/null || echo xcrun clang-format)
 CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || command -v /opt/homebrew/opt/llvm/bin/clang-tidy 2>/dev/null || echo clang-tidy)
 
-all: $(BUILD)/emulator $(BUILD)/z80_test $(BUILD)/tape_test $(BUILD)/tzx_test $(BUILD)/inflate_test $(BUILD)/crtc_test $(BUILD)/gate_array_test $(BUILD)/monitor_test $(BUILD)/ppi_test $(BUILD)/ay38910_test $(BUILD)/keyboard_test $(BUILD)/ula_test $(BUILD)/spectrum_test $(BUILD)/spectrum_snapshot_test $(BUILD)/spectrum_timing_test $(BUILD)/spectrum_interrupt_test $(BUILD)/cpc_test $(BUILD)/cpc_timing_test $(BUILD)/cpc_snapshot_test $(BUILD)/floppy_test $(BUILD)/drive_test $(BUILD)/upd765_test $(BUILD)/png_test $(BUILD)/wav_test $(BUILD)/resampler_test $(BUILD)/command_line_test $(BUILD)/z80_single_step_test $(BUILD)/z80_exerciser_test $(BUILD)/cpc_firmware_test $(BUILD)/spectrum_firmware_test $(BUILD)/spectrum_programs_test $(BUILD)/shaker_test $(BUILD)/demo_test $(BUILD)/bench
+all: $(BUILD)/emulator $(BUILD)/diagrams $(BUILD)/z80_test $(BUILD)/tape_test $(BUILD)/tzx_test $(BUILD)/inflate_test $(BUILD)/crtc_test $(BUILD)/gate_array_test $(BUILD)/monitor_test $(BUILD)/ppi_test $(BUILD)/ay38910_test $(BUILD)/keyboard_test $(BUILD)/ula_test $(BUILD)/spectrum_test $(BUILD)/spectrum_snapshot_test $(BUILD)/spectrum_timing_test $(BUILD)/spectrum_interrupt_test $(BUILD)/cpc_test $(BUILD)/cpc_timing_test $(BUILD)/cpc_snapshot_test $(BUILD)/floppy_test $(BUILD)/drive_test $(BUILD)/upd765_test $(BUILD)/png_test $(BUILD)/wav_test $(BUILD)/resampler_test $(BUILD)/command_line_test $(BUILD)/z80_single_step_test $(BUILD)/z80_exerciser_test $(BUILD)/cpc_firmware_test $(BUILD)/spectrum_firmware_test $(BUILD)/spectrum_programs_test $(BUILD)/shaker_test $(BUILD)/demo_test $(BUILD)/bench
 
 # Each source compiles once, to an object every binary naming it links.
 # Beside each object the compiler lists the project's headers it read, so an
@@ -136,6 +140,7 @@ $(BUILD)/%.o: %.c $(BUILD)/flags
 # nothing, the command line those two, the tests all three.
 $(BUILD)/src/%.o $(BUILD)/lib/%.o: INCLUDES =
 $(BUILD)/cli/%.o: INCLUDES = -Isrc -Ilib
+$(BUILD)/tools/%.o: INCLUDES = -Isrc
 $(BUILD)/test/%.o: INCLUDES = -Isrc -Ilib -Icli
 
 # The compiler and its flags, in a file rewritten only when they change, so
@@ -157,6 +162,9 @@ FORCE:
 # that does lives in cli/.
 $(BUILD)/emulator: $(call OBJECTS_OF,$(ALL_CORES_C) $(RESAMPLER_C) $(PNG_C) $(WAV_C) $(CLI_C))
 	$(CC) $(CFLAGS) $^ -lm -o $@
+
+$(BUILD)/diagrams: $(call OBJECTS_OF,$(ALL_CORES_C) $(DIAGRAMS_C))
+	$(CC) $(CFLAGS) $^ -o $@
 
 $(BUILD)/z80_test: $(call OBJECTS_OF,$(Z80_C) $(Z80_TEST_C))
 	$(CC) $(CFLAGS) $^ -o $@
@@ -239,12 +247,12 @@ $(BUILD)/drive_test: $(call OBJECTS_OF,$(FLOPPY_C) $(DRIVE_C) $(DRIVE_TEST_C))
 $(BUILD)/upd765_test: $(call OBJECTS_OF,$(FLOPPY_C) $(DRIVE_C) $(UPD765_C) $(UPD765_TEST_C))
 	$(CC) $(CFLAGS) $^ -o $@
 
-$(BUILD)/png_test: $(call OBJECTS_OF,$(PNG_C) $(PNG_TEST_C))
+$(BUILD)/png_test: $(call OBJECTS_OF,$(PNG_C) $(INFLATE_C) $(PNG_TEST_C))
 	$(CC) $(CFLAGS) $^ -o $@
 
 # Links no machine: it runs the command line's own binary, which the fast tier
 # builds for it.
-$(BUILD)/command_line_test: $(call OBJECTS_OF,$(COMMAND_LINE_TEST_C))
+$(BUILD)/command_line_test: $(call OBJECTS_OF,$(INFLATE_C) $(COMMAND_LINE_TEST_C))
 	$(CC) $(CFLAGS) $^ -o $@
 
 $(BUILD)/wav_test: $(call OBJECTS_OF,$(WAV_C) $(WAV_TEST_C))
@@ -260,7 +268,7 @@ $(BUILD)/z80_exerciser_test: $(call OBJECTS_OF,$(Z80_C) $(Z80_EXERCISER_C))
 	$(CC) $(CFLAGS) $^ -o $@
 
 # The fast tier: hermetic, no network, runs on every change.
-test: sources-agree no-shared-variables $(BUILD)/z80_test $(BUILD)/crtc_test $(BUILD)/gate_array_test $(BUILD)/monitor_test $(BUILD)/ppi_test $(BUILD)/ay38910_test $(BUILD)/keyboard_test $(BUILD)/tape_test $(BUILD)/tzx_test $(BUILD)/inflate_test $(BUILD)/ula_test $(BUILD)/spectrum_test $(BUILD)/spectrum_snapshot_test $(BUILD)/spectrum_timing_test $(BUILD)/spectrum_interrupt_test $(BUILD)/cpc_test $(BUILD)/cpc_timing_test $(BUILD)/cpc_snapshot_test $(BUILD)/floppy_test $(BUILD)/drive_test $(BUILD)/upd765_test $(BUILD)/png_test $(BUILD)/wav_test $(BUILD)/resampler_test $(BUILD)/emulator $(BUILD)/command_line_test
+test: sources-agree no-shared-variables docs-check $(BUILD)/z80_test $(BUILD)/crtc_test $(BUILD)/gate_array_test $(BUILD)/monitor_test $(BUILD)/ppi_test $(BUILD)/ay38910_test $(BUILD)/keyboard_test $(BUILD)/tape_test $(BUILD)/tzx_test $(BUILD)/inflate_test $(BUILD)/ula_test $(BUILD)/spectrum_test $(BUILD)/spectrum_snapshot_test $(BUILD)/spectrum_timing_test $(BUILD)/spectrum_interrupt_test $(BUILD)/cpc_test $(BUILD)/cpc_timing_test $(BUILD)/cpc_snapshot_test $(BUILD)/floppy_test $(BUILD)/drive_test $(BUILD)/upd765_test $(BUILD)/png_test $(BUILD)/wav_test $(BUILD)/resampler_test $(BUILD)/emulator $(BUILD)/command_line_test
 	@$(BUILD)/z80_test
 	@$(BUILD)/crtc_test
 	@$(BUILD)/gate_array_test
@@ -291,7 +299,7 @@ test: sources-agree no-shared-variables $(BUILD)/z80_test $(BUILD)/crtc_test $(B
 # Every source the build names, against every source there is. The build's
 # lists are hand-written and the formatter's are a wildcard, so without this a
 # new file is formatted and linted and built into nothing, silently.
-BUILT_C = $(ALL_CORES_C) $(RESAMPLER_C) $(PNG_C) $(WAV_C) $(CLI_C) \
+BUILT_C = $(ALL_CORES_C) $(RESAMPLER_C) $(PNG_C) $(WAV_C) $(CLI_C) $(DIAGRAMS_C) \
           $(Z80_TEST_C) $(CRTC_TEST_C) $(GATE_ARRAY_TEST_C) $(MONITOR_TEST_C) $(PPI_TEST_C) \
           $(AY38910_TEST_C) $(KEYBOARD_TEST_C) $(TAPE_TEST_C) $(TZX_TEST_C) $(INFLATE_TEST_C) $(ULA_TEST_C) \
           $(FLOPPY_TEST_C) $(DRIVE_TEST_C) $(UPD765_TEST_C) $(PNG_TEST_C) $(WAV_TEST_C) \
@@ -308,6 +316,19 @@ sources-agree:
 	@printf '%s\n' $(SOURCES) | sort -u > $(BUILD)/.present
 	@diff $(BUILD)/.built $(BUILD)/.present || \
 	  { echo "the build's lists and the sources on disk disagree"; exit 1; }
+
+# The pages under docs/, held to what a reader can follow: no paragraph or
+# page past its length, every link, heading and picture named found where it
+# is named, and no two siblings in one place. Then every C example on a page
+# compiled against the headers, so a signature cannot change under one.
+DOCS = $(sort $(shell find docs -name '*.md'))
+DOCS_PICTURES = $(sort $(shell find docs -name '*.png' -o -name '*.svg'))
+
+docs-check:
+	@mkdir -p $(BUILD)
+	@LC_ALL=C awk -v pictures="$(DOCS_PICTURES)" -f tools/docs-check.awk $(DOCS)
+	@LC_ALL=C awk -f tools/docs-examples.awk $(DOCS) > $(BUILD)/docs_examples.c
+	@$(CC) $(CFLAGS) -Wno-unused-variable -Isrc -Itest -fsyntax-only $(BUILD)/docs_examples.c
 
 # No object of the core's may hold a variable that is not constant: every
 # machine in the process would share it, and one might write it while another
@@ -353,6 +374,33 @@ test-firmware: $(BUILD)/cpc_firmware_test $(BUILD)/spectrum_firmware_test
 	@sh tools/fetch-discs.sh shaker27.dsk
 	@$(BUILD)/cpc_firmware_test roms test/data/discs
 	@$(BUILD)/spectrum_firmware_test roms
+
+# The pictures the documentation shows, taken afresh by the command line,
+# and its diagrams, drawn afresh from the parts they show. They are
+# committed, so run this after a change that moves what a machine draws or
+# does and look at what moved.
+figures: $(BUILD)/emulator $(BUILD)/diagrams
+	@sh tools/fetch-roms.sh
+	@sh tools/figures.sh $(BUILD)/emulator roms .
+	@$(BUILD)/diagrams roms .
+
+# And the check that they were: every picture taken again and held, byte for
+# byte, to the one beside its page, and no picture under docs/ that was not
+# taken so.
+test-figures: $(BUILD)/emulator $(BUILD)/diagrams
+	@sh tools/fetch-roms.sh
+	@rm -rf $(BUILD)/figures
+	@sh tools/figures.sh $(BUILD)/emulator roms $(BUILD)/figures
+	@$(BUILD)/diagrams roms $(BUILD)/figures
+	@(cd $(BUILD)/figures && find docs -name '*.png' -o -name '*.svg' | sort) > $(BUILD)/figures/.taken
+	@find docs -name '*.png' -o -name '*.svg' | sort > $(BUILD)/figures/.kept
+	@diff $(BUILD)/figures/.taken $(BUILD)/figures/.kept || \
+	  { echo "the pictures make figures makes (<) and the pictures under docs/ (>) are not the same ones"; exit 1; }
+	@for picture in $$(cat $(BUILD)/figures/.kept); do \
+		cmp -s $(BUILD)/figures/$$picture $$picture || \
+		  { echo "$$picture is not what the machine draws today; make figures takes it again"; exit 1; }; \
+	done
+	@echo "figures: $$(find $(BUILD)/figures/docs -name '*.png' -o -name '*.svg' | wc -l | tr -d ' ') pictures, as the machines draw them"
 
 # Programs written by others to test a Spectrum's timing, each judged by
 # what a real machine showed: on the 48K Floating Spy's floating bus self
@@ -416,7 +464,7 @@ test-exerciser: $(BUILD)/z80_exerciser_test
 # for its record with whatever values that command line gave it. A variable
 # given there reaches every make below this one, so each is named again where
 # the loops call them.
-test-all: test test-sanitized test-firmware test-spectrum-programs test-single-step test-exerciser
+test-all: test test-sanitized test-firmware test-figures test-spectrum-programs test-single-step test-exerciser
 	@for version in 27 26; do \
 		for type in 0 1 2 3 4; do \
 			$(MAKE) --no-print-directory test-shaker SHAKER=$$version CRTC=$$type MODULE= GROUP= || exit 1; \
@@ -438,4 +486,4 @@ lint:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all roms discs programs sources-agree no-shared-variables FORCE bench test test-sanitized test-firmware test-spectrum-programs test-shaker test-demos test-single-step test-exerciser test-all format format-check lint clean
+.PHONY: all roms discs programs figures test-figures sources-agree no-shared-variables docs-check FORCE bench test test-sanitized test-firmware test-spectrum-programs test-shaker test-demos test-single-step test-exerciser test-all format format-check lint clean

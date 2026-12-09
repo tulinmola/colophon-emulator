@@ -2994,10 +2994,10 @@ static void a_frame_ended_by_a_width_named_since_is_a_frame_that_had_it(void) {
   }
 }
 
-/* And the two costs the rescue cannot pay, which crtc.h declares and no line
-   of the disc grades. Both are one absence: the character C0 goes on to
-   makes none of its own comparisons, those having been made for the line's
-   ending and undone with it.
+/* And the two costs the rescue cannot pay, which docs/cpc/crtc-clock.en.md
+   declares and no line of the disc grades. Both are one absence: the
+   character C0 goes on to makes none of its own comparisons, those having
+   been made for the line's ending and undone with it.
 
    The first is a type 0's VSYNC authorization, raised at C0=2 (ch. 13.2.2).
    A line of two characters handed a wider width lands C0 on 2 without any
@@ -3167,7 +3167,7 @@ static void an_r7_written_on_c4_raises_or_blocks_a_vsync_as_each_type_reads_it(v
          does, its pin held low (ch. 16.4.3), which
          an_r7_written_by_hand_triggers_a_type_2_but_inside_its_hsync grades.
          The two ASICs keep a type 0's block, their own chapter's answer
-         standing elsewhere; crtc.h says which and why. */
+         standing elsewhere; docs/cpc/crtc-sync.en.md says which and why. */
       {2, 0, true, true, true, 16},
       {3, 0, true, false, false, 0},
       {4, 0, true, false, false, 0},
@@ -3449,8 +3449,7 @@ static void a_type_2_walks_its_pointer_two_rows_of_memory_to_a_row(void) {
    including when the IVM mode is not activated" (ch. 19.8.3).
 
    The tables are read at a character early in each line, so they say nothing
-   about where inside the asking line the change lands — which is the immediacy
-   this chip does not have and crtc.h declares. */
+   about where inside the asking line the change lands. */
 static void a_type_2_ends_its_row_where_r9_says_whenever_the_mode_arrives(void) {
   /* Ch. 19.8.3's switching diagrams, even frame, C4=0: one row for each line
      the mode is asked on, each holding that row's eight addresses. */

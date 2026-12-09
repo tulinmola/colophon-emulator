@@ -8,8 +8,8 @@
  * reason to run it.
  *
  * This is the instrument, not yet the verdict. It boots the disc, walks
- * each module's own menu, presses every key that belongs to this machine's
- * CRTC type, turns each group's pages with the space bar until it goes back
+ * each module's own menu, presses every key it offers whatever CRTC type
+ * it names, turns each group's pages with the space bar until it goes back
  * to its menu, and records what comes back: the screen read as text through
  * the character table the ROM carries, and the beam's path as a PNG. What
  * it cannot yet do is decide every screen, because Shaker says so

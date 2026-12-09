@@ -147,9 +147,9 @@ typedef struct {
   uint8_t cpu_phase;
 } gate_array_t;
 
-/* Power-on. Both ROM enables come up enabled — the reset vector is fetched
- * through the lower ROM, so the silicon can reset no other way; the rest is
- * zeroed by convention. */
+/* Power-on. The lower ROM comes up enabled — the reset vector is fetched
+ * through it, so the silicon can reset no other way; the upper ROM enabled
+ * and the rest zeroed are conventions. */
 void gate_array_init(gate_array_t *gate_array);
 
 /* One command byte, as written to the chip's port. Dispatch is on bits 7-6;

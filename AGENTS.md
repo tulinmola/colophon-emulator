@@ -4,13 +4,21 @@ Colophon emulates old machines for game archaeology: it instruments games from t
 
 ## Documentation
 
-Documentation lives in `docs/` and is the emulator's own: a page is a markdown file named `<name>.<language>.md`, and it becomes a folder holding `index.<language>.md` the day it carries artifacts, so that what a page cites sits beside the prose citing it. A page's title lives in its front matter and the layout that publishes it sets the heading, so a document has exactly one `<h1>` and the markdown starts at `##`; `order` places a page among its siblings, and two siblings may not claim the same one. Where this documentation sits among the other projects' is not ours to say and is not written here — a repository cannot know what it is being read beside — so `docs/index.en.md` carries no order at all. A link between pages names the markdown file it points at, which is what makes it work in an editor, on GitHub, and once published — so a link to a sibling repository is a URL, never a relative path into a tree that is not there.
+Documentation lives in `docs/` and is the emulator's own: a page is a markdown file named `<name>.<language>.md`, and it becomes a folder holding `index.<language>.md` the day it carries pages beneath it or files of its own, so that what a page cites sits beside the prose citing it. A page's title lives in its front matter and the layout that publishes it sets the heading, so a document has exactly one `<h1>` and the markdown starts at `##`; `order` places a page among its siblings, and two siblings may not claim the same one. Where this documentation sits among the other projects' is not ours to say and is not written here — a repository cannot know what it is being read beside — so `docs/index.en.md` carries no order at all. A link between pages names the markdown file it points at, which is what makes it work in an editor, on GitHub, and once published — so a link to a sibling repository is a URL, never a relative path into a tree that is not there. A link to a heading works in all three only where the heading is letters, digits, spaces and hyphens.
 
 The Colophon Project gathers `docs/` at build time and publishes it. Nothing about that site is written down here: it owns its own addresses, and a page that hardcodes one is wrong twice over.
 
 A page describes what the emulator does today. What it is built toward belongs in `README.md`, which is where a reader arriving at the repository starts.
 
-The headers are the reference for the interface, and a page never restates one: a signature, a field, a register layout belongs where it is declared and nowhere else. What a page owes a reader instead is the machine's limits in plain words — what is missing, and what its absence costs them. `docs/machine.en.md` is where those are collected, and it is knowingly a second telling of what the headers declare, so a header that changes what it leaves out is not finished until that page agrees with it.
+A page has one job, and a fact has one page. `docs/cpc/` and `docs/spectrum/` say what each part does; `docs/limits/` says what is missing or approximated, and what that costs a program; `docs/evidence/` says how any of it is known; the rest say how the emulator is used. A page that needs another's fact links to it.
+
+The headers are the reference for the interface, and a page never restates one: a signature, a field, a register layout belongs where it is declared and nowhere else. What a page owes a reader instead is the machine's limits in plain words — what is missing, and what its absence costs them. `docs/limits/` is where those are collected, one entry to a limit, and it is knowingly a second telling of what the headers declare, so a header that changes what it leaves out is not finished until its entry agrees with it, and a limit that is lifted takes its entry with it.
+
+The five CRTC types are the one account a header does not hold whole. `src/crtc.h` gives each of their thirteen differences a few lines, with its chapters and what is not built; `docs/cpc/crtc-types.en.md` and the three pages after it tell each case, and `docs/evidence/shaker-groups.en.md` what each Shaker group shows. A change to one owes the others, and the header does not grow back.
+
+A page is written for someone who will not open the code. A paragraph says one thing, and `make docs-check` refuses one past 120 words and a page past 5,000; cases stand as entries under a bold handle or as rows of a table, never as the clauses of one sentence. Names are the documented ones, as in the code — R3, C4, HSYNC, type 3 — and `docs/names.en.md` says each once; a source is called by its name and its chapter, never "the documentation". What a claim rests on is one of the five words that page defines: graded, documented, photographed, ours, missing.
+
+A picture is a record like any other. A screenshot is taken by the command line in `tools/figures.sh`, and a diagram is drawn by `tools/diagrams.c` from the part it shows, run; each sits in the folder of the machine it shows, and `make test-figures` holds it to what that machine does today. None is drawn by hand.
 
 `notes/` is the quarry, not the record. A note earns a page the day its argument is settled, and the page is written afresh from it rather than promoted wholesale.
 
@@ -20,6 +28,7 @@ The headers are the reference for the interface, and a page never restates one: 
 - Like an illuminated manuscript: mood at the openings, discipline in the middles. A section's first sentence may sing; commands, specs, and rules stay dry.
 - Humor only as a byproduct of honesty. None in code comments or error messages: comments pay rent in facts, and error messages are read on bad days.
 - Write for 2036. Mood is timeless, jokes are timestamps; the prose meets the same bar as the code.
+- Where the register and the reader part ways, the reader wins: the plain sentence over the fine one, the table over the paragraph, the short page over the complete one.
 
 ## Writing style
 

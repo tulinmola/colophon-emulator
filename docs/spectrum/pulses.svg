@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="140" viewBox="0 0 720 140">
+<style>
+text { font-family: ui-serif, Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif; font-size: 12px; fill: #221f1a }
+.quiet { fill: #6d6555 }
+.on-dark { fill: #faf8f3 }
+.rule { stroke: #6d6555; stroke-width: 1; fill: none }
+.trace { stroke: #221f1a; stroke-width: 1.5; fill: none }
+.ink { fill: #221f1a }
+.blue { fill: #00697f; fill-opacity: 0.45 }
+.amber { fill: #9a5b00; fill-opacity: 0.45 }
+.grey { fill: #6d6555; fill-opacity: 0.25 }
+.dark { fill: #221f1a; fill-opacity: 0.75 }
+.red { fill: #8a3324 }
+.empty { fill: none; stroke: #6d6555; stroke-opacity: 0.6 }
+.red-words { fill: #8a3324 }
+@media (prefers-color-scheme: dark) {
+  text { fill: #e6e1d7 }
+  .quiet { fill: #9a9384 }
+  .on-dark { fill: #14130f }
+  .rule { stroke: #9a9384 }
+  .trace { stroke: #e6e1d7 }
+  .ink { fill: #e6e1d7 }
+  .blue { fill: #55c8e0 }
+  .amber { fill: #f0b055 }
+  .grey { fill: #9a9384 }
+  .dark { fill: #e6e1d7 }
+  .red { fill: #d3866a }
+  .empty { stroke: #9a9384 }
+  .red-words { fill: #d3866a }
+}
+</style>
+<path class="trace" d="M12 76H28V46H60V76H93V46H125V76H158V46H191V76H223V46H233V76H244V46H257V76H270V46H283V76H296V46H309V76H322V46H334V76H347V46H360V76H373V46H386V76H399V46H412V76H424V46H437V76H450V46H463V76H476V46H489V76H502V46H515V76H527V46H540V76H553V46H566V76H579V46H592V76H605V46H630V76H656V46H682V76H708"/>
+<path class="rule" d="M15 80l6 -38M20 80l6 -38"/>
+<path class="rule" d="M29 30V26H222V30"/>
+<path class="rule" d="M224 30V26H243V30"/>
+<text text-anchor="middle" x="125" y="20">pilot: 8063 pulses of 2168</text>
+<text text-anchor="middle" x="233" y="20">syncs</text>
+<text class="quiet" text-anchor="middle" x="233" y="114">667, 735</text>
+<path class="rule" d="M245 30V26H449V30"/>
+<text text-anchor="middle" x="347" y="20">flag 0x00 (00000000)</text>
+<text class="quiet" text-anchor="middle" x="257" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="283" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="309" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="334" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="360" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="386" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="411" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="437" y="94">0</text>
+<path class="rule" d="M451 30V26H707V30"/>
+<text text-anchor="middle" x="579" y="20">type 0x03 (00000011)</text>
+<text class="quiet" text-anchor="middle" x="463" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="489" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="514" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="540" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="566" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="592" y="94">0</text>
+<text class="quiet" text-anchor="middle" x="630" y="94">1</text>
+<text class="quiet" text-anchor="middle" x="682" y="94">1</text>
+<text class="quiet" text-anchor="middle" x="476" y="114">a 0 bit is two pulses of 855, a 1 two of 1710</text>
+<text class="quiet" text-anchor="start" x="28" y="134">Drawn to scale; pulse lengths in T-states at 3.5MHz</text>
+</svg>

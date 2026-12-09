@@ -260,8 +260,9 @@ static void a_64k_machine_ignores_banking_commands(void) {
   TEST_EQUAL(cpc_peek(&cpc, 0x4020), 0x64);
 }
 
-static void one_write_reaches_the_pal_and_the_rom_latch(void) {
+static void one_write_reaches_every_device_its_address_selects(void) {
   power_on(sizeof ram);
+  cpc_fit_disc_interface(&cpc, true);
   const uint8_t program[] = {
       0x01, 0x00, 0x00, /* LD BC,&0000 — A15=0 for the PAL, A13=0 for the latch */
       0x3E, 0xC1,       /* LD A,&C1 */
@@ -276,6 +277,10 @@ static void one_write_reaches_the_pal_and_the_rom_latch(void) {
   TEST_CHECK(cpc.gate_array.upper_rom_enabled);
   /* A14 is low too, so the CRTC heard the same write as a select. */
   TEST_EQUAL(cpc.crtc.address_register, 0xC1 & 0x1F);
+  /* A11 is low with A9 and A8, which is the 8255's port A; A10, A8 and A7
+     are low, which is the disc interface's motor, bit 0 of the byte. */
+  TEST_EQUAL(cpc.ppi.output[PPI_PORT_A], 0xC1);
+  TEST_CHECK(cpc.drive_motor);
 }
 
 static void the_gate_array_needs_address_bit_14(void) {
@@ -1723,7 +1728,7 @@ int main(void) {
   TEST_RUN(upper_rom_selects_and_absent_numbers_fall_back);
   TEST_RUN(an_empty_upper_socket_reads_high);
   TEST_RUN(a_64k_machine_ignores_banking_commands);
-  TEST_RUN(one_write_reaches_the_pal_and_the_rom_latch);
+  TEST_RUN(one_write_reaches_every_device_its_address_selects);
   TEST_RUN(the_gate_array_needs_address_bit_14);
   TEST_RUN(the_crtc_learns_the_firmware_table);
   TEST_RUN(the_cpu_reads_the_crtc_back);

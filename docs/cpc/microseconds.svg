@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="722" height="266" viewBox="0 0 722 266">
+<style>
+text { font-family: ui-serif, Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif; font-size: 12px; fill: #221f1a }
+.quiet { fill: #6d6555 }
+.on-dark { fill: #faf8f3 }
+.rule { stroke: #6d6555; stroke-width: 1; fill: none }
+.trace { stroke: #221f1a; stroke-width: 1.5; fill: none }
+.ink { fill: #221f1a }
+.blue { fill: #00697f; fill-opacity: 0.45 }
+.amber { fill: #9a5b00; fill-opacity: 0.45 }
+.grey { fill: #6d6555; fill-opacity: 0.25 }
+.dark { fill: #221f1a; fill-opacity: 0.75 }
+.red { fill: #8a3324 }
+.empty { fill: none; stroke: #6d6555; stroke-opacity: 0.6 }
+.red-words { fill: #8a3324 }
+@media (prefers-color-scheme: dark) {
+  text { fill: #e6e1d7 }
+  .quiet { fill: #9a9384 }
+  .on-dark { fill: #14130f }
+  .rule { stroke: #9a9384 }
+  .trace { stroke: #e6e1d7 }
+  .ink { fill: #e6e1d7 }
+  .blue { fill: #55c8e0 }
+  .amber { fill: #f0b055 }
+  .grey { fill: #9a9384 }
+  .dark { fill: #e6e1d7 }
+  .red { fill: #d3866a }
+  .empty { stroke: #9a9384 }
+  .red-words { fill: #d3866a }
+}
+</style>
+<text text-anchor="start" x="0" y="14">On a CPC</text>
+<path class="rule" d="M135 52V48H177V52"/>
+<text text-anchor="middle" x="156" y="42">NOP 1µs</text>
+<path class="rule" d="M179 52V48H265V52"/>
+<text text-anchor="middle" x="222" y="29">INC HL 2µs</text>
+<path class="rule" d="M267 52V48H353V52"/>
+<text text-anchor="middle" x="310" y="42">LD A,(HL) 2µs</text>
+<path class="rule" d="M355 52V48H529V52"/>
+<text text-anchor="middle" x="442" y="29">PUSH BC 4µs</text>
+<path class="rule" d="M531 52V48H705V52"/>
+<text text-anchor="middle" x="618" y="42">OUT (C),A 4µs</text>
+<rect class="blue" x="113" y="60" width="9" height="20"/>
+<rect class="blue" x="124" y="60" width="9" height="20"/>
+<rect class="empty" x="135" y="60" width="9" height="20"/>
+<rect class="empty" x="146" y="60" width="9" height="20"/>
+<rect class="blue" x="157" y="60" width="9" height="20"/>
+<rect class="blue" x="168" y="60" width="9" height="20"/>
+<rect class="empty" x="179" y="60" width="9" height="20"/>
+<rect class="empty" x="190" y="60" width="9" height="20"/>
+<rect class="empty" x="201" y="60" width="9" height="20"/>
+<rect class="empty" x="212" y="60" width="9" height="20"/>
+<rect class="blue" x="223" y="60" width="9" height="20"/>
+<rect class="blue" x="234" y="60" width="9" height="20"/>
+<rect class="red" x="245" y="60" width="9" height="20"/>
+<rect class="red" x="256" y="60" width="9" height="20"/>
+<rect class="empty" x="267" y="60" width="9" height="20"/>
+<rect class="empty" x="278" y="60" width="9" height="20"/>
+<rect class="empty" x="289" y="60" width="9" height="20"/>
+<rect class="empty" x="300" y="60" width="9" height="20"/>
+<rect class="empty" x="311" y="60" width="9" height="20"/>
+<rect class="blue" x="322" y="60" width="9" height="20"/>
+<rect class="blue" x="333" y="60" width="9" height="20"/>
+<rect class="red" x="344" y="60" width="9" height="20"/>
+<rect class="empty" x="355" y="60" width="9" height="20"/>
+<rect class="empty" x="366" y="60" width="9" height="20"/>
+<rect class="empty" x="377" y="60" width="9" height="20"/>
+<rect class="empty" x="388" y="60" width="9" height="20"/>
+<rect class="empty" x="399" y="60" width="9" height="20"/>
+<rect class="red" x="410" y="60" width="9" height="20"/>
+<rect class="red" x="421" y="60" width="9" height="20"/>
+<rect class="red" x="432" y="60" width="9" height="20"/>
+<rect class="empty" x="443" y="60" width="9" height="20"/>
+<rect class="empty" x="454" y="60" width="9" height="20"/>
+<rect class="empty" x="465" y="60" width="9" height="20"/>
+<rect class="red" x="476" y="60" width="9" height="20"/>
+<rect class="empty" x="487" y="60" width="9" height="20"/>
+<rect class="blue" x="498" y="60" width="9" height="20"/>
+<rect class="blue" x="509" y="60" width="9" height="20"/>
+<rect class="red" x="520" y="60" width="9" height="20"/>
+<rect class="empty" x="531" y="60" width="9" height="20"/>
+<rect class="empty" x="542" y="60" width="9" height="20"/>
+<rect class="blue" x="553" y="60" width="9" height="20"/>
+<rect class="blue" x="564" y="60" width="9" height="20"/>
+<rect class="empty" x="575" y="60" width="9" height="20"/>
+<rect class="empty" x="586" y="60" width="9" height="20"/>
+<rect class="empty" x="597" y="60" width="9" height="20"/>
+<rect class="empty" x="608" y="60" width="9" height="20"/>
+<rect class="empty" x="619" y="60" width="9" height="20"/>
+<rect class="red" x="630" y="60" width="9" height="20"/>
+<rect class="red" x="641" y="60" width="9" height="20"/>
+<rect class="red" x="652" y="60" width="9" height="20"/>
+<rect class="empty" x="663" y="60" width="9" height="20"/>
+<rect class="blue" x="674" y="60" width="9" height="20"/>
+<rect class="blue" x="685" y="60" width="9" height="20"/>
+<rect class="red" x="696" y="60" width="9" height="20"/>
+<line class="rule" x1="134" y1="57" x2="134" y2="85"/>
+<text class="quiet" text-anchor="middle" x="134" y="98">0</text>
+<line class="rule" x1="178" y1="57" x2="178" y2="85"/>
+<text class="quiet" text-anchor="middle" x="178" y="98">1</text>
+<line class="rule" x1="222" y1="57" x2="222" y2="85"/>
+<text class="quiet" text-anchor="middle" x="222" y="98">2</text>
+<line class="rule" x1="266" y1="57" x2="266" y2="85"/>
+<text class="quiet" text-anchor="middle" x="266" y="98">3</text>
+<line class="rule" x1="310" y1="57" x2="310" y2="85"/>
+<text class="quiet" text-anchor="middle" x="310" y="98">4</text>
+<line class="rule" x1="354" y1="57" x2="354" y2="85"/>
+<text class="quiet" text-anchor="middle" x="354" y="98">5</text>
+<line class="rule" x1="398" y1="57" x2="398" y2="85"/>
+<text class="quiet" text-anchor="middle" x="398" y="98">6</text>
+<line class="rule" x1="442" y1="57" x2="442" y2="85"/>
+<text class="quiet" text-anchor="middle" x="442" y="98">7</text>
+<line class="rule" x1="486" y1="57" x2="486" y2="85"/>
+<text class="quiet" text-anchor="middle" x="486" y="98">8</text>
+<line class="rule" x1="530" y1="57" x2="530" y2="85"/>
+<text class="quiet" text-anchor="middle" x="530" y="98">9</text>
+<line class="rule" x1="574" y1="57" x2="574" y2="85"/>
+<text class="quiet" text-anchor="middle" x="574" y="98">10</text>
+<line class="rule" x1="618" y1="57" x2="618" y2="85"/>
+<text class="quiet" text-anchor="middle" x="618" y="98">11</text>
+<line class="rule" x1="662" y1="57" x2="662" y2="85"/>
+<text class="quiet" text-anchor="middle" x="662" y="98">12</text>
+<line class="rule" x1="706" y1="57" x2="706" y2="85"/>
+<text class="quiet" text-anchor="middle" x="706" y="98">13</text>
+<text class="quiet" text-anchor="end" x="104" y="98">µs</text>
+<text text-anchor="start" x="0" y="122">On a Z80 alone</text>
+<path class="rule" d="M135 160V156H177V160"/>
+<text text-anchor="middle" x="156" y="150">NOP 4</text>
+<path class="rule" d="M179 160V156H243V160"/>
+<text text-anchor="middle" x="211" y="137">INC HL 6</text>
+<path class="rule" d="M245 160V156H320V160"/>
+<text text-anchor="middle" x="282" y="150">LD A,(HL) 7</text>
+<path class="rule" d="M322 160V156H441V160"/>
+<text text-anchor="middle" x="381" y="137">PUSH BC 11</text>
+<path class="rule" d="M443 160V156H573V160"/>
+<text text-anchor="middle" x="508" y="150">OUT (C),A 12</text>
+<rect class="blue" x="113" y="168" width="9" height="20"/>
+<rect class="blue" x="124" y="168" width="9" height="20"/>
+<rect class="empty" x="135" y="168" width="9" height="20"/>
+<rect class="empty" x="146" y="168" width="9" height="20"/>
+<rect class="blue" x="157" y="168" width="9" height="20"/>
+<rect class="blue" x="168" y="168" width="9" height="20"/>
+<rect class="empty" x="179" y="168" width="9" height="20"/>
+<rect class="empty" x="190" y="168" width="9" height="20"/>
+<rect class="empty" x="201" y="168" width="9" height="20"/>
+<rect class="empty" x="212" y="168" width="9" height="20"/>
+<rect class="blue" x="223" y="168" width="9" height="20"/>
+<rect class="blue" x="234" y="168" width="9" height="20"/>
+<rect class="empty" x="245" y="168" width="9" height="20"/>
+<rect class="empty" x="256" y="168" width="9" height="20"/>
+<rect class="empty" x="267" y="168" width="9" height="20"/>
+<rect class="empty" x="278" y="168" width="9" height="20"/>
+<rect class="empty" x="289" y="168" width="9" height="20"/>
+<rect class="blue" x="300" y="168" width="9" height="20"/>
+<rect class="blue" x="311" y="168" width="9" height="20"/>
+<rect class="empty" x="322" y="168" width="9" height="20"/>
+<rect class="empty" x="333" y="168" width="9" height="20"/>
+<rect class="empty" x="344" y="168" width="9" height="20"/>
+<rect class="empty" x="355" y="168" width="9" height="20"/>
+<rect class="empty" x="366" y="168" width="9" height="20"/>
+<rect class="empty" x="377" y="168" width="9" height="20"/>
+<rect class="empty" x="388" y="168" width="9" height="20"/>
+<rect class="empty" x="399" y="168" width="9" height="20"/>
+<rect class="empty" x="410" y="168" width="9" height="20"/>
+<rect class="blue" x="421" y="168" width="9" height="20"/>
+<rect class="blue" x="432" y="168" width="9" height="20"/>
+<rect class="empty" x="443" y="168" width="9" height="20"/>
+<rect class="empty" x="454" y="168" width="9" height="20"/>
+<rect class="blue" x="465" y="168" width="9" height="20"/>
+<rect class="blue" x="476" y="168" width="9" height="20"/>
+<rect class="empty" x="487" y="168" width="9" height="20"/>
+<rect class="empty" x="498" y="168" width="9" height="20"/>
+<rect class="empty" x="509" y="168" width="9" height="20"/>
+<rect class="empty" x="520" y="168" width="9" height="20"/>
+<rect class="empty" x="531" y="168" width="9" height="20"/>
+<rect class="empty" x="542" y="168" width="9" height="20"/>
+<rect class="blue" x="553" y="168" width="9" height="20"/>
+<rect class="blue" x="564" y="168" width="9" height="20"/>
+<line class="rule" x1="134" y1="191" x2="134" y2="195"/>
+<text class="quiet" text-anchor="middle" x="134" y="206">0</text>
+<line class="rule" x1="178" y1="191" x2="178" y2="195"/>
+<text class="quiet" text-anchor="middle" x="178" y="206">4</text>
+<line class="rule" x1="222" y1="191" x2="222" y2="195"/>
+<text class="quiet" text-anchor="middle" x="222" y="206">8</text>
+<line class="rule" x1="266" y1="191" x2="266" y2="195"/>
+<text class="quiet" text-anchor="middle" x="266" y="206">12</text>
+<line class="rule" x1="310" y1="191" x2="310" y2="195"/>
+<text class="quiet" text-anchor="middle" x="310" y="206">16</text>
+<line class="rule" x1="354" y1="191" x2="354" y2="195"/>
+<text class="quiet" text-anchor="middle" x="354" y="206">20</text>
+<line class="rule" x1="398" y1="191" x2="398" y2="195"/>
+<text class="quiet" text-anchor="middle" x="398" y="206">24</text>
+<line class="rule" x1="442" y1="191" x2="442" y2="195"/>
+<text class="quiet" text-anchor="middle" x="442" y="206">28</text>
+<line class="rule" x1="486" y1="191" x2="486" y2="195"/>
+<text class="quiet" text-anchor="middle" x="486" y="206">32</text>
+<line class="rule" x1="530" y1="191" x2="530" y2="195"/>
+<text class="quiet" text-anchor="middle" x="530" y="206">36</text>
+<line class="rule" x1="574" y1="191" x2="574" y2="195"/>
+<text class="quiet" text-anchor="middle" x="574" y="206">40</text>
+<text class="quiet" text-anchor="end" x="104" y="206">T-states</text>
+<text class="quiet" text-anchor="start" x="112" y="232">Each instruction runs from the end of its opcode's read to the end of the next one's.</text>
+<rect class="blue" x="112" y="247" width="10" height="10"/>
+<text text-anchor="start" x="127" y="256">opcode fetch, while M1 is low</text>
+<rect class="empty" x="337" y="247" width="10" height="10"/>
+<text text-anchor="start" x="352" y="256">other T-states</text>
+<rect class="red" x="562" y="247" width="10" height="10"/>
+<text text-anchor="start" x="577" y="256">held by WAIT</text>
+</svg>

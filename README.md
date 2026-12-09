@@ -55,17 +55,21 @@ No machine is the default, and none will be. A command that does not say which o
 
 None of it has to be watched from a command line. The [player](https://github.com/tulinmola/colophon-player) compiles this same C to WebAssembly and carries a machine into a page, with a debugger beside it: the processor, the memory, the screen, the drive and the track under its head, each on a panel of its own, and a few seconds of the recent past to step back through. That is where the games are played.
 
-[The machine](docs/machine.en.md) is the full accounting, chip by chip, of what is there and what is not.
+[The machines](docs/machine.en.md) names what is built, and [the limits](docs/limits/index.en.md) is the accounting of what is not.
 
 ## Documentation
 
 The emulator's documentation lives in `docs/`, beside the code it describes, and is gathered and published by [The Colophon Project](https://github.com/tulinmola/colophon-project).
 
-- [The machine](docs/machine.en.md) — what it does today, chip by chip, and what it does not.
-- [The evidence](docs/evidence.en.md) — the tiers of tests, what each proves, and what each cannot see.
-- [The command line](docs/command-line.en.md) — booting a machine, typing at it, and carrying away a picture or a snapshot.
+- [The machines](docs/machine.en.md) — the five that are built, the parts they share, and what each reads and writes.
+- [The limits](docs/limits/index.en.md) — what is missing or approximated, and what that costs a program.
+- [The Amstrad CPC](docs/cpc/index.en.md) — its board, video, the Gate Array, the five CRTC types, sound, the cassette, discs and snapshots.
+- [The ZX Spectrum](docs/spectrum/index.en.md) — its ULA, the 48K, the +2, the tape and snapshots.
+- [The evidence](docs/evidence/index.en.md) — the tiers of tests, what each proves, and what each cannot see.
+- [The command line](docs/command-line.en.md) — booting a machine, typing at it, and carrying away a picture, its sound or a snapshot.
 - [The core](docs/core.en.md) — the interface a host builds on.
 - [Observation](docs/observation.en.md) — how a debugger attaches to a machine that had nothing added to it.
+- [The names](docs/names.en.md) — what R3, C4, type 3, "graded" and "ours" mean on every page.
 
 ## Evidence
 
@@ -94,7 +98,7 @@ make bench              # how fast this machine plays Batman Forever
 
 Today every instruction the Z80 knows passes [SingleStepTests](https://github.com/SingleStepTests/z80) per cycle — 1,604,000 cases, each fixing the state of the bus after every clock — a Spectrum's instructions take the length the published contention tables give them at 23,004 positions in its frame, and all five machines boot their own firmware and answer `PRINT 2+2` correctly, with the letters read back through the character table each ROM itself carries. The 6128 also catalogues Shaker's disc through the real AMSDOS and loads a file off it, and both are checked against a reading of the image that never went near the controller.
 
-[The evidence](docs/evidence.en.md) sets out what each tier proves and what it costs.
+[The evidence](docs/evidence/index.en.md) sets out what each tier proves and what it costs.
 
 ## Sources
 
@@ -187,7 +191,7 @@ No scribe worked alone. Every claim in this codebase cites its source at the lin
 - [ZX Spectrum BASIC Programming](https://worldofspectrum.org/ZXBasicManual/zxmanchap19.html) (Steven Vickers, Sinclair Research) — BEEP's pitch given in semitones above middle C, which is the note the sound's tests ask the ROM for.
 - ["Sinclair ZX Specifications"](https://www.problemkaputt.de/zxdocs.htm) (Martin Korth) — the Spectrum keyboard's legends key by key: what each carries plain, under caps shift, and under symbol shift.
 - [json.org](https://www.json.org) — the grammar behind the test harness's hand-rolled JSON reader.
-- [The PNG Specification](https://www.w3.org/TR/png-3/), with [RFC 1950](https://www.rfc-editor.org/rfc/rfc1950) and [RFC 1951](https://www.rfc-editor.org/rfc/rfc1951) — chunks, CRC-32, the zlib wrapper and its Adler-32, and deflate's stored block, which is the only one we emit. Enough to write a screenshot without a dependency.
+- [The PNG Specification](https://www.w3.org/TR/png-3/), with [RFC 1950](https://www.rfc-editor.org/rfc/rfc1950) and [RFC 1951](https://www.rfc-editor.org/rfc/rfc1951) — chunks, CRC-32, the zlib wrapper and its Adler-32, and deflate's fixed codes with its copies of a length from a distance back, which is all we emit. Enough to write a screenshot without a dependency, and small enough to keep beside a page.
 - ["Audio File Format Specifications: WAVE"](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/WAVE.html) (Peter Kabal) — the RIFF, fmt and data chunks a sixteen-bit PCM file is, after Microsoft's specification of 1991.
 - ["Hard Sync Without Aliasing"](https://www.cs.cmu.edu/~eli/papers/icmc01-hardsync.pdf) (Eli Brandt, 2001) — the band-limited step, a windowed sinc summed, placed where a waveform jumps instead of the jump itself, which is how the resampler hears a machine's sound without its harmonics folding back.
 - ["Under the Hood of kaiserord"](https://ccrma.stanford.edu/~jos/sasp/Hood_kaiserord.html) (Julius O. Smith III, *Spectral Audio Signal Processing*) — Kaiser's formulas for a window's β and order from the attenuation and the transition asked of it, from which the resampler's 32 taps come.

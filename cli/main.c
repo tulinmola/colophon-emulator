@@ -25,8 +25,8 @@
 #include "wav.h"
 
 /* The 6128's boot screen stops changing at frame 42, measured by counting
-   the text's pixels frame by frame; the other two settle sooner. Twice that
-   costs a fraction of a second and leaves room for a machine that dawdles.
+   the text's pixels frame by frame; the other two settle sooner. Nearly twice
+   that costs a fraction of a second and leaves room for a machine that dawdles.
    Wait states moved this only from 39: the firmware's boot waits on the
    300Hz ticker far more than it computes, so a processor a quarter slower
    barely shows. */
@@ -513,8 +513,8 @@ static uint32_t heat_colour(uint32_t count, uint32_t peak) {
 /* The heat where the beam put it: the same crop and the same line doubling
    the screenshot uses, so the two images lie over one another. The scale is
    taken over the bytes that reached the screen alone — the firmware's stack
-   is written a hundred times harder than any pixel, and letting it set the
-   top of the range would flatten everything the picture is for. */
+   is written far harder than any pixel, and letting it set the top of the
+   range would flatten everything the picture is for. */
 static uint8_t *cpc_render_writes(const options_t *options, uint32_t *width_out,
                                   uint32_t *height_out) {
   const machine_t *machine = options->machine;
