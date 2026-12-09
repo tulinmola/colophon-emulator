@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "inflate.h"
+
 uint32_t png_read_crc32(const uint8_t *data, size_t length, uint32_t crc) {
   uint32_t table[256];
   for (uint32_t index = 0; index < 256; index++) {
@@ -19,16 +21,6 @@ uint32_t png_read_crc32(const uint8_t *data, size_t length, uint32_t crc) {
     crc = table[(crc ^ data[index]) & 0xFF] ^ (crc >> 8);
   }
   return crc;
-}
-
-uint32_t png_read_adler32(const uint8_t *data, size_t length) {
-  uint32_t low = 1;
-  uint32_t high = 0;
-  for (size_t index = 0; index < length; index++) {
-    low = (low + data[index]) % 65521;
-    high = (high + low) % 65521;
-  }
-  return (high << 16) | low;
 }
 
 static uint32_t be32_at(const uint8_t *data) {
@@ -94,6 +86,11 @@ static bool read_chunks(const uint8_t *contents, size_t size, uint32_t *width_ou
       free(stream);
       return false;
     }
+    if (at == 8 && memcmp(type, "IHDR", 4) != 0) {
+      describe(problem, problem_size, "the first chunk is %.4s, not IHDR", (const char *)type);
+      free(stream);
+      return false;
+    }
     if (memcmp(type, "IHDR", 4) == 0) {
       if (length != 13) {
         describe(problem, problem_size, "IHDR holds %u bytes, not 13", length);
@@ -145,57 +142,6 @@ static bool read_chunks(const uint8_t *contents, size_t size, uint32_t *width_ou
   return true;
 }
 
-/* Inflate, for the one block type the writer emits, into `raw_size` bytes;
-   false having described the first thing wrong. */
-static bool inflate_stored(const uint8_t *stream, size_t stream_size, uint8_t *raw, size_t raw_size,
-                           char *problem, size_t problem_size) {
-  /* The zlib header: deflate, a window of at most 32K, no preset dictionary,
-     and a check that makes the two bytes a multiple of 31 (RFC 1950, 2.2). */
-  if (stream_size < 2 || (stream[0] & 0x0F) != 8 || (stream[0] >> 4) > 7 ||
-      (stream[1] & 0x20) != 0 || ((stream[0] << 8) | stream[1]) % 31 != 0) {
-    describe(problem, problem_size, "the zlib header is not the writer's kind");
-    return false;
-  }
-  size_t raw_at = 0;
-  size_t stream_at = 2;
-  bool last = false;
-  while (!last) {
-    if (stream_at + 5 > stream_size) {
-      describe(problem, problem_size, "the stream ends before its last block");
-      return false;
-    }
-    last = (stream[stream_at] & 1) != 0;
-    if ((stream[stream_at] & 6) != 0) {
-      describe(problem, problem_size, "a block is compressed; only stored blocks are written");
-      return false;
-    }
-    uint16_t block = (uint16_t)(stream[stream_at + 1] | (stream[stream_at + 2] << 8));
-    uint16_t complement = (uint16_t)(stream[stream_at + 3] | (stream[stream_at + 4] << 8));
-    if ((uint16_t)~block != complement) {
-      describe(problem, problem_size, "a block's length and its complement disagree");
-      return false;
-    }
-    if (block > raw_size - raw_at || block > stream_size - stream_at - 5) {
-      describe(problem, problem_size, "a block holds more than the image or the stream");
-      return false;
-    }
-    memcpy(raw + raw_at, stream + stream_at + 5, block);
-    raw_at += block;
-    stream_at += 5 + (size_t)block;
-  }
-  if (raw_at != raw_size) {
-    describe(problem, problem_size, "the blocks hold %zu bytes where the image needs %zu", raw_at,
-             raw_size);
-    return false;
-  }
-  if (stream_at + 4 > stream_size ||
-      png_read_adler32(raw, raw_size) != be32_at(stream + stream_at)) {
-    describe(problem, problem_size, "the stream fails its Adler-32");
-    return false;
-  }
-  return true;
-}
-
 uint8_t *png_read(const char *path, uint32_t *width_out, uint32_t *height_out, char *problem,
                   size_t problem_size) {
   size_t size = 0;
@@ -215,7 +161,7 @@ uint8_t *png_read(const char *path, uint32_t *width_out, uint32_t *height_out, c
   }
 
   /* A bound on each side keeps the sizes below from wrapping, even where
-     size_t is 32 bits; nothing here draws a picture a tenth as wide. */
+     size_t is 32 bits. */
   if (declared_width > 16384 || declared_height > 16384) {
     describe(problem, problem_size, "a %ux%u picture is larger than any written here",
              declared_width, declared_height);
@@ -230,7 +176,11 @@ uint8_t *png_read(const char *path, uint32_t *width_out, uint32_t *height_out, c
   if (!ok) {
     describe(problem, problem_size, "cannot hold a %ux%u picture", declared_width, declared_height);
   }
-  ok = ok && inflate_stored(stream, stream_size, raw, raw_size, problem, problem_size);
+  const char *inflate_problem = NULL;
+  if (ok && !inflate_zlib(stream, stream_size, raw, raw_size, &inflate_problem)) {
+    describe(problem, problem_size, "the picture %s", inflate_problem);
+    ok = false;
+  }
   free(stream);
 
   /* Unfilter, for the one filter the writer uses. */

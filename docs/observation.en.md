@@ -1,7 +1,7 @@
 ---
 title: Observation
 description: How a debugger attaches to a machine that had nothing added to it, and the rule that keeps the apparatus outside.
-order: 5
+order: 8
 ---
 
 To instrument something is to add apparatus to the thing being measured. That is the field's word for this, and it is the wrong one here, because nothing needs adding. The tick already returns the bus. Every chip is already a plain structure with public fields. What the machine has is not instrumentation but **observability**, and what a host builds on it is observation.
@@ -21,13 +21,13 @@ if ((pins & (Z80_MREQ | Z80_WR)) == (Z80_MREQ | Z80_WR)) {
 }
 ```
 
-That is the whole tap. `write_page` is a public field, so banking cannot lie about which bank a byte truly landed in.
+That is the whole tap. `write_page` is a public field, so banking cannot lie about which bank a byte truly landed in. A Spectrum's `spectrum_tick` returns its bus in the same way.
 
-The chips supply the rest of the context without being asked. The monitor's beam position, the 6845's three counters, the Gate Array's mode and interrupt counter, the processor's program counter: all fields, all readable between ticks, and all exact there, because a cycle-stepped machine finishes each clock before it returns. The one value that needs care is the 6845's output pins, which the machine keeps precisely because its counters have already moved past them; [the core](core.en.md#reading-and-writing-a-machine) says why.
+The chips supply the rest of the context without being asked. The monitor's beam position, the 6845's counters, the Gate Array's mode and R52, the processor's program counter: all fields, all readable between ticks, and all exact there, because a cycle-stepped machine finishes each clock before it returns. The one value that needs care is the 6845's output pins, which the machine keeps precisely because its counters have already moved past them; [the core](core.en.md#reading-and-writing-a-machine) says why.
 
 ## What it costs
 
-Measured over 600 frames after boot — 58,945,536 T-states — on an Apple M1 with Apple clang at `-O2`. Each variant is a separately compiled binary, so the choice is never a runtime branch.
+Measured over a run of 738 of a CPC's frames — 58,945,536 T-states — on an Apple M1 with Apple clang at `-O2`. Each variant is a separately compiled binary, so the choice is never a runtime branch.
 
 | | against a machine with nothing watching |
 | --- | --- |

@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="748" height="426" viewBox="0 0 748 426">
+<style>
+text { font-family: ui-serif, Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif; font-size: 12px; fill: #221f1a }
+.quiet { fill: #6d6555 }
+.on-dark { fill: #faf8f3 }
+.rule { stroke: #6d6555; stroke-width: 1; fill: none }
+.trace { stroke: #221f1a; stroke-width: 1.5; fill: none }
+.ink { fill: #221f1a }
+.blue { fill: #00697f; fill-opacity: 0.45 }
+.amber { fill: #9a5b00; fill-opacity: 0.45 }
+.grey { fill: #6d6555; fill-opacity: 0.25 }
+.dark { fill: #221f1a; fill-opacity: 0.75 }
+.red { fill: #8a3324 }
+.empty { fill: none; stroke: #6d6555; stroke-opacity: 0.6 }
+.red-words { fill: #8a3324 }
+@media (prefers-color-scheme: dark) {
+  text { fill: #e6e1d7 }
+  .quiet { fill: #9a9384 }
+  .on-dark { fill: #14130f }
+  .rule { stroke: #9a9384 }
+  .trace { stroke: #e6e1d7 }
+  .ink { fill: #e6e1d7 }
+  .blue { fill: #55c8e0 }
+  .amber { fill: #f0b055 }
+  .grey { fill: #9a9384 }
+  .dark { fill: #e6e1d7 }
+  .red { fill: #d3866a }
+  .empty { stroke: #9a9384 }
+  .red-words { fill: #d3866a }
+}
+</style>
+<rect class="blue" x="150" y="54" width="280" height="200"/>
+<rect class="amber" x="430" y="54" width="42" height="200"/>
+<rect class="dark" x="472" y="54" width="98" height="200"/>
+<rect class="amber" x="570" y="54" width="28" height="200"/>
+<rect class="amber" x="150" y="254" width="322" height="40"/>
+<rect class="dark" x="472" y="254" width="98" height="40"/>
+<rect class="amber" x="570" y="254" width="28" height="40"/>
+<rect class="dark" x="150" y="294" width="448" height="8"/>
+<rect class="amber" x="150" y="302" width="322" height="64"/>
+<rect class="dark" x="472" y="302" width="98" height="64"/>
+<rect class="amber" x="570" y="302" width="28" height="64"/>
+<path class="rule" d="M150 20V16H598V20"/>
+<text text-anchor="middle" x="374" y="11">R0 = 63: a line of 64 characters</text>
+<path class="rule" d="M150 44V40H430V44"/>
+<text text-anchor="middle" x="290" y="35">R1 = 40: 40 displayed</text>
+<path class="rule" d="M472 44V40H570V44"/>
+<text text-anchor="middle" x="521" y="35">R2 = 46, R3l = 14</text>
+<text class="on-dark" text-anchor="middle" x="521" y="154">HSYNC</text>
+<text class="on-dark" text-anchor="middle" x="521" y="169">14 characters</text>
+<text text-anchor="end" x="140" y="146">R6 = 25, R9 = 7:</text>
+<text text-anchor="end" x="140" y="161">25 rows of 8,</text>
+<text text-anchor="end" x="140" y="176">200 lines displayed</text>
+<text text-anchor="end" x="140" y="298">R7 = 30, R3h = 8:</text>
+<text text-anchor="end" x="140" y="313">VSYNC from line 240,</text>
+<text text-anchor="end" x="140" y="328">8 lines</text>
+<path class="rule" d="M604 54H608V366H604"/>
+<line class="rule" x1="608" y1="54" x2="612" y2="54"/>
+<text class="quiet" text-anchor="start" x="616" y="58">0</text>
+<line class="rule" x1="608" y1="254" x2="612" y2="254"/>
+<text class="quiet" text-anchor="start" x="616" y="258">200</text>
+<line class="rule" x1="608" y1="294" x2="612" y2="294"/>
+<text class="quiet" text-anchor="start" x="616" y="298">240</text>
+<line class="rule" x1="608" y1="366" x2="612" y2="366"/>
+<text class="quiet" text-anchor="start" x="616" y="370">312</text>
+<text text-anchor="start" x="616" y="187">R4 = 38, R9 = 7,</text>
+<text text-anchor="start" x="616" y="202">R5 = 0:</text>
+<text text-anchor="start" x="616" y="217">39 rows of 8,</text>
+<text text-anchor="start" x="616" y="232">312 lines</text>
+<line class="rule" x1="150" y1="372" x2="598" y2="372"/>
+<line class="rule" x1="150" y1="372" x2="150" y2="376"/>
+<text class="quiet" text-anchor="middle" x="150" y="390">0</text>
+<line class="rule" x1="206" y1="372" x2="206" y2="376"/>
+<text class="quiet" text-anchor="middle" x="206" y="390">8</text>
+<line class="rule" x1="262" y1="372" x2="262" y2="376"/>
+<text class="quiet" text-anchor="middle" x="262" y="390">16</text>
+<line class="rule" x1="318" y1="372" x2="318" y2="376"/>
+<text class="quiet" text-anchor="middle" x="318" y="390">24</text>
+<line class="rule" x1="374" y1="372" x2="374" y2="376"/>
+<text class="quiet" text-anchor="middle" x="374" y="390">32</text>
+<line class="rule" x1="430" y1="372" x2="430" y2="376"/>
+<text class="quiet" text-anchor="middle" x="430" y="390">40</text>
+<line class="rule" x1="486" y1="372" x2="486" y2="376"/>
+<text class="quiet" text-anchor="middle" x="486" y="390">48</text>
+<line class="rule" x1="542" y1="372" x2="542" y2="376"/>
+<text class="quiet" text-anchor="middle" x="542" y="390">56</text>
+<line class="rule" x1="598" y1="372" x2="598" y2="376"/>
+<text class="quiet" text-anchor="middle" x="598" y="390">64</text>
+<text class="quiet" text-anchor="end" x="140" y="376">C0</text>
+<rect class="blue" x="150" y="407" width="10" height="10"/>
+<text text-anchor="start" x="165" y="416">displayed</text>
+<rect class="amber" x="375" y="407" width="10" height="10"/>
+<text text-anchor="start" x="390" y="416">neither displayed nor in a sync</text>
+<rect class="dark" x="600" y="407" width="10" height="10"/>
+<text text-anchor="start" x="615" y="416">HSYNC or VSYNC</text>
+</svg>

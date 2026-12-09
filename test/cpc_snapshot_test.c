@@ -2,8 +2,8 @@
  * cpc_snapshot_test — a CPC written down and picked up again.
  *
  * The round trip is the strong test here: every field the format carries
- * has to survive being written and read, and a machine restored from its
- * own snapshot has to go on computing the same thing. A reader alone could
+ * has to survive being written and read, and two machines restored from
+ * one snapshot have to go on computing the same thing. A reader alone could
  * agree with a writer that was wrong in the same place; a reader that is
  * asked to resume a running program cannot.
  */

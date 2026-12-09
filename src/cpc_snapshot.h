@@ -11,7 +11,8 @@
  * Writing produces version 1, which every emulator can read.
  *
  * What version 1 cannot carry is the CRTC's internal counters, so a machine
- * resumed from one restarts its frame rather than continuing mid-raster.
+ * resumed from one keeps those of the machine it is loaded into rather than
+ * continuing mid-raster: a first frame's, in a machine just built.
  * Version 3 has room for them at offsets &A9 and &AB, along with the CRTC
  * type, the drive's motor and head, and none of it is read: a machine is
  * built with its CRTC type, and the rest is worth reading the day we can act

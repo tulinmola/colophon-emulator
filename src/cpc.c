@@ -203,11 +203,12 @@ static uint64_t crtc_bus(cpc_t *cpc, uint16_t address, uint8_t data) {
    its cycle begins on, through the window the chip keeps a line's end in, as
    behind a Gate Array: ch. 13.6.3 puts its last placement in time at #3B, as
    ch. 13.6.1 does a type 0's, and the window gives it a microsecond more on
-   every type, which Shaker's B (6) grades (crtc.h). Ch. 4.4.4's diagram C
-   draws the ASIC's sampling window straddling each edge and names no instant
-   inside it. A read of one of the CRTC's write ports, which writes it
-   (io_read), is taken where it falls, as behind a Gate Array: the chapter
-   speaks of OUTs, and nothing grades it. */
+   every type, which Shaker's B (6) grades on type 4
+   (docs/cpc/crtc-clock.en.md). Ch. 4.4.4's diagram C draws the ASIC's
+   sampling window straddling each edge and names no instant inside it. A
+   read of one of the CRTC's write ports, which writes it (io_read), is taken
+   where it falls, as behind a Gate Array: the chapter speaks of OUTs, and
+   nothing grades it. */
 static bool crtc_takes_writes_on_its_clock(const cpc_t *cpc) {
   return cpc->crtc.type == 3 || cpc->crtc.type == 4;
 }

@@ -10,9 +10,8 @@
  * runs the CPU with WAIT released throughout.
  *
  * What judges it instead is two tables of measured durations, made
- * independently and agreeing row for row. Both are quoted below; a row
- * where they differ is marked and tested against neither until someone
- * settles it on hardware.
+ * independently and agreeing on every row here but one: POP IX, which is
+ * marked below and follows the Compendium.
  *
  * A duration cannot say where inside a run the write lands, and two of them
  * are set here against the microsecond the Compendium puts each on, with
@@ -50,8 +49,8 @@ typedef struct {
   uint8_t microseconds;
 } timing;
 
-/* Both sources agree on every row here. Where an instruction's duration
-   depends on which way it went, the condition is arranged to hold. */
+/* Both sources agree on every row here but POP IX's. Where an instruction's
+   duration depends on which way it went, the condition is arranged to hold. */
 static const timing repeated[] = {
     {"NOP", {0x00}, 1, 1},
     {"LD BC,nnnn", {0x01, 0x34, 0x12}, 3, 3},
@@ -181,8 +180,9 @@ static void power_on(void) {
    Out of reach with both: DJNZ not taken, which needs B reset before every
    execution; RET cc and CALL cc taken, which need a prepared stack and form
    loops whose cost includes an instruction not yet measured here; and the
-   plain RET, CALL and RST for the same reason. Naming them is better than
-   letting their absence read as coverage. */
+   plain CALL for the same reason. The plain RET and RST #38 are timed as a
+   pair by the interrupt test below. Naming them is better than letting
+   their absence read as coverage. */
 #define SETTLING_COPIES 3
 #define TIMED_COPIES 8
 
@@ -258,7 +258,7 @@ static void check(const timing *entries, size_t count, measurement how) {
       continue;
     }
     if (measured != entries[index].microseconds) {
-      TEST_FAIL("%s took %dus, both tables say %d", entries[index].mnemonic, measured,
+      TEST_FAIL("%s took %dus, its row says %d", entries[index].mnemonic, measured,
                 entries[index].microseconds);
     }
   }
@@ -917,13 +917,13 @@ static void an_out_writing_r1_onto_its_own_character_borders_it(void) {
    gives it, "on the 3rd NOP for a CRTC equipped with a GATE ARRAY, and on the
    4th NOP for an ASIC that emulates a CRTC": an OUT whose write the processor
    makes on a line's last character reaches an ASIC on the next line's first,
-   too late for the end of the line it was made on, which is what Shaker's E
-   (4) grades on both ASIC records with R4 and R9 written at a line's end
-   (crtc.h). R9 written there with the value C9 holds would end the row on
-   that line; behind an ASIC the row runs a line more and ends where C9 has
-   passed R9, these two reading R9 reached or passed: "If R9 is changed with
-   a value less than or equal to C9, then C9 changes to 0 on the next line"
-   (ch. 10.3.4.1). */
+   too late for the end of the line it was made on, which is what leaves
+   Shaker's E (4), writing R4 and R9 at a line's end, silent on both ASIC
+   records (docs/cpc/crtc-frame.en.md). R9 written there with the value C9 holds
+   would end the row on that line; behind an ASIC the row runs a line more
+   and ends where C9 has passed R9, these two reading R9 reached or passed:
+   "If R9 is changed with a value less than or equal to C9, then C9 changes
+   to 0 on the next line" (ch. 10.3.4.1). */
 static void an_asic_takes_an_r9_written_on_a_lines_last_character_on_the_next(void) {
   static const uint8_t row_line = 3;
   for (uint8_t type = 3; type <= 4; type++) {

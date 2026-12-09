@@ -47,8 +47,9 @@ static void ready_needs_a_disc_and_a_motor(void) {
   TEST_CHECK(!drive_ready(&drive));
 }
 
-/* READY rises at the third index pulse after the motor comes on, and falls
-   the moment it stops, which Kevin Thacker's drive test found on a 6128. A
+/* READY rises at the third index pulse after the motor comes on, which is
+   our reading of the service manual (drive.h), and falls the moment it
+   stops, which Kevin Thacker's drive test found on a 6128. A
    disc starting at the index meets its first pulse a whole revolution on;
    one stopped partway round meets it after the rest of that revolution. */
 static void ready_waits_for_two_revolutions(void) {

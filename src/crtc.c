@@ -977,7 +977,7 @@ static void pass_a_character(crtc_t *crtc) {
    status 1 under widths of 1 and 2 written so, photographed as #FC and #F8,
    and Shaker's A (5) and A (6) draw their 4 and 2 microsecond screens as
    photographed only with it; one of D (U)'s status plots is photographed a
-   line from where this puts it (crtc.h). */
+   line from where this puts it (docs/cpc/crtc-clock.en.md). */
 static bool never_runs_past_r0(const crtc_t *crtc) { return crtc->type == 3 || crtc->type == 4; }
 
 /* C0 names the character being drawn and holds it for the whole of that
@@ -1027,8 +1027,8 @@ static void enter_character(crtc_t *crtc) {
      taken back. Ch. 13.6 draws every type a placement where "Update of R0 ok
      (just in time)" leaves the line running on and the next one where it is
      "not considered (too late)"; which of our microseconds those two land in
-     is a question this chip cannot yet answer, its placements measuring one
-     late against all three chronograms. The window is what carries that
+     is a question this chip cannot yet answer, its OUTI placements measuring
+     one late against all three chronograms. The window is what carries that
      microsecond, and crtc.h says what it leaves unsettled. */
   if (crtc->line_end_rooms != 0) {
     /* A line of one character ends again on the second character of a
@@ -1253,7 +1253,7 @@ static void begin_vertical_adjustment(crtc_t *crtc) {
      character. A frame that would have ended here is held open for it, and
      one already held open by R5 needs no holding. Shaker's C (P) grades that
      reach on a type 2 and bounds the deadline's character to C0=#2A..R0
-     (crtc.h); R0 is the chapter's word. */
+     (docs/evidence/shaker-groups.en.md); R0 is the chapter's word. */
   if (crtc->c0 == registers[0]) {
     crtc->interlace_line_owed = interlace_line_asked_for(crtc);
     if (crtc->interlace_line_owed && crtc->last_line) {
@@ -1994,7 +1994,8 @@ void crtc_give_line_end_rooms(crtc_t *crtc, crtc_t rooms[2]) {
    read latches that entering it and the character before leave, and a caller
    outside the tick sets the sync's end as the tick would and clears the
    frame's head, the character before having decided nothing; what it would
-   have decided is among the comparisons crtc.h counts lost. */
+   have decided is among the comparisons docs/cpc/crtc-clock.en.md counts
+   lost. */
 static void decide_on_the_character(crtc_t *crtc) {
   /* A type 0 standing still on a frame's first character enters nothing:
      the parity does not turn, the offset is not loaded and the R6 border is
@@ -2309,12 +2310,13 @@ static void take_up_r8_parity(crtc_t *crtc, bool was_video_mode) {
    odd frame, given the mode on C4=0 and C9=0, runs on to C9=1 with no new line
    0. The prose is taken, in three places against one table, and Shaker takes
    it too: the routine settling the parity before its C (O), C (P), C (S)
-   and C (8) reads this line to learn which frame it is on, and in the three
-   of those that grade themselves the lines it moved agree with silicon only
-   where it is here. What ch. 19.6.3 says the line shows meanwhile — "the C9
-   displayed as soon as R8=3 on this line will be odd (i.e. C9=1)" — is here
-   too, the address taking the mode at once (c9_vma), though the table shows
-   every one of its rows that carries a write with the address from before it.
+   and C (8) reads this line to learn which frame it is on, and C (P), which
+   grades itself, with C (S) and C (O), which print only what is wrong, agree
+   with silicon only where it is here. What ch. 19.6.3 says the line shows
+   meanwhile — "the C9 displayed as soon as R8=3 on this line will be odd
+   (i.e. C9=1)" — is here too, the address taking the mode at once (c9_vma),
+   though the table shows every one of its rows that carries a write with
+   the address from before it.
 
    The mode given up again inside that line takes the line back: "if the IVM
    mode is disabled during the additional line (C4 being then greater than R4),
