@@ -117,6 +117,7 @@ ifeq ($(filter $(CRTC),0 1 2 3 4),)
 $(error CRTC=$(CRTC) names no CRTC; the types are 0 to 4)
 endif
 
+OBJDUMP ?= objdump
 CLANG_FORMAT ?= $(shell command -v clang-format 2>/dev/null || echo xcrun clang-format)
 CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || command -v /opt/homebrew/opt/llvm/bin/clang-tidy 2>/dev/null || echo clang-tidy)
 
@@ -259,7 +260,7 @@ $(BUILD)/z80_exerciser_test: $(call OBJECTS_OF,$(Z80_C) $(Z80_EXERCISER_C))
 	$(CC) $(CFLAGS) $^ -o $@
 
 # The fast tier: hermetic, no network, runs on every change.
-test: sources-agree $(BUILD)/z80_test $(BUILD)/crtc_test $(BUILD)/gate_array_test $(BUILD)/monitor_test $(BUILD)/ppi_test $(BUILD)/ay38910_test $(BUILD)/keyboard_test $(BUILD)/tape_test $(BUILD)/tzx_test $(BUILD)/inflate_test $(BUILD)/ula_test $(BUILD)/spectrum_test $(BUILD)/spectrum_snapshot_test $(BUILD)/spectrum_timing_test $(BUILD)/spectrum_interrupt_test $(BUILD)/cpc_test $(BUILD)/cpc_timing_test $(BUILD)/cpc_snapshot_test $(BUILD)/floppy_test $(BUILD)/drive_test $(BUILD)/upd765_test $(BUILD)/png_test $(BUILD)/wav_test $(BUILD)/resampler_test $(BUILD)/emulator $(BUILD)/command_line_test
+test: sources-agree no-shared-variables $(BUILD)/z80_test $(BUILD)/crtc_test $(BUILD)/gate_array_test $(BUILD)/monitor_test $(BUILD)/ppi_test $(BUILD)/ay38910_test $(BUILD)/keyboard_test $(BUILD)/tape_test $(BUILD)/tzx_test $(BUILD)/inflate_test $(BUILD)/ula_test $(BUILD)/spectrum_test $(BUILD)/spectrum_snapshot_test $(BUILD)/spectrum_timing_test $(BUILD)/spectrum_interrupt_test $(BUILD)/cpc_test $(BUILD)/cpc_timing_test $(BUILD)/cpc_snapshot_test $(BUILD)/floppy_test $(BUILD)/drive_test $(BUILD)/upd765_test $(BUILD)/png_test $(BUILD)/wav_test $(BUILD)/resampler_test $(BUILD)/emulator $(BUILD)/command_line_test
 	@$(BUILD)/z80_test
 	@$(BUILD)/crtc_test
 	@$(BUILD)/gate_array_test
@@ -307,6 +308,20 @@ sources-agree:
 	@printf '%s\n' $(SOURCES) | sort -u > $(BUILD)/.present
 	@diff $(BUILD)/.built $(BUILD)/.present || \
 	  { echo "the build's lists and the sources on disk disagree"; exit 1; }
+
+# No object of the core's may hold a variable that is not constant: every
+# machine in the process would share it, and one might write it while another
+# read.
+# The objects are looked at only in a build whose CFLAGS are the ones at the
+# head of this file and whose CC carries no flags of its own: other flags may
+# have the compiler put variables of its own in an object, as -fsanitize does,
+# or keep the core's out of it, as -flto does.
+no-shared-variables: $(call OBJECTS_OF,$(wildcard src/*.c))
+ifeq ($(origin CFLAGS)$(filter -%,$(CC)),file)
+	@LC_ALL=C $(OBJDUMP) -h -t $^ | awk -v expected=$(words $^) -f tools/shared-variables.awk
+else
+	@echo "no-shared-variables: skipped; it reads only objects built with the CFLAGS at the head of the Makefile and a CC without flags"
+endif
 
 # The fast tier again with the sanitizers on. A read past the end of an image
 # is the kind of fault a passing test cannot see, so the guards against one
@@ -423,4 +438,4 @@ lint:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all roms discs programs sources-agree FORCE bench test test-sanitized test-firmware test-spectrum-programs test-shaker test-demos test-single-step test-exerciser test-all format format-check lint clean
+.PHONY: all roms discs programs sources-agree no-shared-variables FORCE bench test test-sanitized test-firmware test-spectrum-programs test-shaker test-demos test-single-step test-exerciser test-all format format-check lint clean

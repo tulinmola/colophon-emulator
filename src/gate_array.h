@@ -149,9 +149,7 @@ typedef struct {
 
 /* Power-on. Both ROM enables come up enabled — the reset vector is fetched
  * through the lower ROM, so the silicon can reset no other way; the rest is
- * zeroed by convention. It also builds the byte-to-pens table the serialiser
- * paints from, which no chip has of its own: the program has one, and every
- * chip paints pen 0 and no other until some chip has been through here. */
+ * zeroed by convention. */
 void gate_array_init(gate_array_t *gate_array);
 
 /* One command byte, as written to the chip's port. Dispatch is on bits 7-6;

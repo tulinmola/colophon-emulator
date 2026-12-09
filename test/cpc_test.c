@@ -221,6 +221,29 @@ static void an_empty_upper_socket_reads_high(void) {
   cpc_init(&cpc, ram, sizeof ram, lower_rom, 0);
   TEST_EQUAL(cpc_peek(&cpc, 0xC000), 0xFF);
   TEST_EQUAL(cpc_peek(&cpc, 0xFFFF), 0xFF);
+  const uint8_t program[] = {
+      0x3A, 0x00, 0xC0, /* LD A,(&C000) */
+      0x32, 0x00, 0x40, /* LD (&4000),A */
+      0x76,             /* HALT */
+  };
+  rom_program(program, sizeof program);
+  TEST_CHECK(run_to_halt());
+  TEST_EQUAL(ram[bank_start(1)], 0xFF);
+
+  memset(ram, 0, sizeof ram);
+  memset(lower_rom, 0x76, sizeof lower_rom);
+  cpc_init(&cpc, ram, sizeof ram, lower_rom, 0);
+  const uint8_t select_absent[] = {
+      0x01, 0x07, 0xDF, /* LD BC,&DF07 — ROM 7 is not fitted, nor is ROM 0 */
+      0xED, 0x49,       /* OUT (C),C */
+      0x3A, 0x00, 0xC0, /* LD A,(&C000) */
+      0x32, 0x00, 0x40, /* LD (&4000),A */
+      0x76,             /* HALT */
+  };
+  rom_program(select_absent, sizeof select_absent);
+  TEST_CHECK(run_to_halt());
+  TEST_EQUAL(cpc_peek(&cpc, 0xC000), 0xFF);
+  TEST_EQUAL(ram[bank_start(1)], 0xFF);
 }
 
 static void a_64k_machine_ignores_banking_commands(void) {

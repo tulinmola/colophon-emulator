@@ -12,7 +12,7 @@ Preserving these games means more than keeping the files alive. It means underst
 
 ## Building
 
-A C compiler and `make` are the whole toolchain. No configure step, no dependencies: these machines are from the early eighties, and their workshop may as well be.
+A C compiler and `make` are the whole toolchain. No configure step, no dependencies: these machines are from the early eighties, and their workshop may as well be. The tests ask for one tool more, `objdump`, to read the core's object files.
 
 ```sh
 make        # build

@@ -6,13 +6,10 @@
 
 #include "gate_array.h"
 
-static void fill_pens_of_byte(void);
-
 void gate_array_init(gate_array_t *gate_array) {
   *gate_array = (gate_array_t){0};
   gate_array->lower_rom_enabled = true;
   gate_array->upper_rom_enabled = true;
-  fill_pens_of_byte();
 }
 
 void gate_array_write(gate_array_t *gate_array, uint8_t data) {
@@ -219,54 +216,40 @@ void gate_array_interrupt_acknowledged(gate_array_t *gate_array) {
   gate_array->r52 &= 0x1F;
 }
 
-/* The pens a byte carries, and how many. The bits of a pen number are
-   scattered across the byte so that the same fetch feeds every mode
-   ("The Gate Array", byte/pixel structure). Mode 3 uses mode 1's two
-   leftmost pixels at mode 0's width and ignores four bits. */
-static uint8_t decode_pens(uint8_t mode, uint8_t byte, uint8_t pens[8]) {
+/* The pens a byte paints, each pixel repeated to its width over the eight
+   samples the byte is drawn in. The bits of a pen number are scattered across
+   the byte ("The Gate Array" (Grim), byte/pixel structure). Mode 3 uses mode
+   1's two leftmost pixels at mode 0's width and ignores four bits. */
+static void decode_pens(uint8_t mode, uint8_t byte, uint8_t pens[8]) {
   switch (mode) {
-    case 0:
-      pens[0] = (uint8_t)(((byte & 0x80) >> 7) | ((byte & 0x08) >> 2) | ((byte & 0x20) >> 3) |
-                          ((byte & 0x02) << 2));
-      pens[1] = (uint8_t)(((byte & 0x40) >> 6) | ((byte & 0x04) >> 1) | ((byte & 0x10) >> 2) |
-                          ((byte & 0x01) << 3));
-      return 2;
+    case 0: {
+      uint8_t left = (uint8_t)(((byte & 0x80) >> 7) | ((byte & 0x08) >> 2) | ((byte & 0x20) >> 3) |
+                               ((byte & 0x02) << 2));
+      uint8_t right = (uint8_t)(((byte & 0x40) >> 6) | ((byte & 0x04) >> 1) | ((byte & 0x10) >> 2) |
+                                ((byte & 0x01) << 3));
+      memset(pens, left, 4);
+      memset(pens + 4, right, 4);
+      break;
+    }
     case 1:
       for (uint8_t pixel = 0; pixel < 4; pixel++) {
-        pens[pixel] = (uint8_t)(((byte >> (7 - pixel)) & 1) | (((byte >> (3 - pixel)) & 1) << 1));
+        uint8_t pen = (uint8_t)(((byte >> (7 - pixel)) & 1) | (((byte >> (3 - pixel)) & 1) << 1));
+        pens[(size_t)pixel * 2] = pen;
+        pens[(size_t)pixel * 2 + 1] = pen;
       }
-      return 4;
+      break;
     case 2:
       for (uint8_t pixel = 0; pixel < 8; pixel++) {
         pens[pixel] = (uint8_t)((byte >> (7 - pixel)) & 1);
       }
-      return 8;
-    default:
-      pens[0] = (uint8_t)(((byte & 0x80) >> 7) | ((byte & 0x08) >> 2));
-      pens[1] = (uint8_t)(((byte & 0x40) >> 6) | ((byte & 0x04) >> 1));
-      return 2;
-  }
-}
-
-/* The pens of every byte in every mode, each pixel already repeated to its
-   width. Every init fills it from the decoder above, which stays the one
-   account of how a byte is read and writes the same bytes every time. The
-   table is the program's rather than a chip's: empty until the first init,
-   and the same for every chip after it. */
-static uint8_t pens_of_byte[4][256][GATE_ARRAY_SAMPLES_PER_CHARACTER / 2];
-
-static void fill_pens_of_byte(void) {
-  for (uint8_t mode = 0; mode < 4; mode++) {
-    for (uint16_t byte = 0; byte < 256; byte++) {
-      uint8_t pens[8];
-      uint8_t count = decode_pens(mode, (uint8_t)byte, pens);
-      uint8_t pixel_width = (uint8_t)(GATE_ARRAY_SAMPLES_PER_CHARACTER / 2 / count);
-      uint8_t written = 0;
-      for (uint8_t pixel = 0; pixel < count; pixel++) {
-        for (uint8_t repeat = 0; repeat < pixel_width; repeat++) {
-          pens_of_byte[mode][byte][written++] = pens[pixel];
-        }
-      }
+      break;
+    /* Mode 3, and any wider value a host has left in the public field. */
+    default: {
+      uint8_t left = (uint8_t)(((byte & 0x80) >> 7) | ((byte & 0x08) >> 2));
+      uint8_t right = (uint8_t)(((byte & 0x40) >> 6) | ((byte & 0x04) >> 1));
+      memset(pens, left, 4);
+      memset(pens + 4, right, 4);
+      break;
     }
   }
 }
@@ -288,11 +271,8 @@ void gate_array_video(gate_array_t *gate_array, bool display_first_byte, bool di
              GATE_ARRAY_SAMPLES_PER_CHARACTER / 2);
       continue;
     }
-    /* The mode is a public field and a row index here: RMR keeps two bits of
-       it, and anything wider takes the last row, where the decoder's own
-       default sent it. */
-    uint8_t mode = gate_array->mode < 4 ? gate_array->mode : 3;
-    const uint8_t *pens = pens_of_byte[mode][gate_array->latched_bytes[half]];
+    uint8_t pens[GATE_ARRAY_SAMPLES_PER_CHARACTER / 2];
+    decode_pens(gate_array->mode, gate_array->latched_bytes[half], pens);
     /* The caller's buffer might overlap the inks, for all the compiler can
        tell, which holds it to storing each sample before it reads the next
        one's ink. A local array cannot overlap them. */
@@ -310,8 +290,8 @@ void gate_array_video(gate_array_t *gate_array, bool display_first_byte, bool di
 void gate_array_redraw_with_colours_since(const gate_array_t *gate_array, uint8_t from,
                                           uint8_t samples[GATE_ARRAY_SAMPLES_PER_CHARACTER]) {
   for (uint8_t sample = from; sample < GATE_ARRAY_SAMPLES_PER_CHARACTER; sample++) {
-    /* A public field and an index here, as the mode is: anything past the
-       border's register is drawn as the blanked beam. */
+    /* A public field and an index here: anything past the border's register
+       is drawn as the blanked beam. */
     uint8_t source = gate_array->drawn_from[sample];
     samples[sample] = source < GATE_ARRAY_UNLIT ? gate_array->inks[source] : GATE_ARRAY_BLACK;
   }

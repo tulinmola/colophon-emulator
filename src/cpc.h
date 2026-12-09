@@ -251,7 +251,10 @@ typedef struct {
   uint8_t mmr;
 
   /* Derived from MMR and the Gate Array's ROM enables by remap(); cache,
-     never the state. */
+     never the state. A read page is NULL where a ROM is enabled and none is
+     fitted to answer: the upper ROM with its socket and ROM 0's both empty,
+     or a machine given no lower ROM. The processor and cpc_peek read &FF
+     there, and a host indexing it must look first. */
   const uint8_t *read_page[4];
   uint8_t *write_page[4];
 

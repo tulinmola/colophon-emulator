@@ -6,10 +6,6 @@
 
 #include "cpc.h"
 
-/* A socket with nothing in it leaves the data bus floating; reads return &FF
-   by convention. */
-static uint8_t absent_rom[0x4000];
-
 /* US1 is left unconnected and the drive selects come from US0 alone, so
    units 2 and 3 reach drives A and B again. A command in progress keeps
    the connector it began on, whose drive is empty and not ready if it has
@@ -32,6 +28,13 @@ static void rewire_a_copy(cpc_t *cpc) {
   if (cpc->drives_wired_in != (uintptr_t)cpc) {
     wire_drives(cpc);
   }
+}
+
+/* A NULL page is a socket with nothing in it, which leaves the data bus
+   floating; reads return &FF by convention. */
+static uint8_t read_memory(const cpc_t *cpc, uint16_t address) {
+  const uint8_t *page = cpc->read_page[address >> 14];
+  return page == NULL ? 0xFF : page[address & 0x3FFF];
 }
 
 static void remap(cpc_t *cpc) {
@@ -58,7 +61,7 @@ static void remap(cpc_t *cpc) {
     if (rom == NULL) {
       rom = cpc->upper_roms[0]; /* absent numbers resolve to ROM 0 */
     }
-    cpc->read_page[3] = rom == NULL ? absent_rom : rom;
+    cpc->read_page[3] = rom;
   }
 }
 
@@ -450,9 +453,6 @@ void cpc_init(cpc_t *cpc, uint8_t *ram, uint32_t ram_size, const uint8_t *lower_
   cpc->ram_size = ram_size;
   cpc->lower_rom = lower_rom;
   cpc->mmr = 0xC0;
-  for (int index = 0; index < 0x4000; index++) {
-    absent_rom[index] = 0xFF;
-  }
   cpc_remap(cpc);
 }
 
@@ -664,7 +664,7 @@ uint64_t cpc_tick(cpc_t *cpc) {
     pins = z80_set_data(pins, 0xFF);
   } else if ((pins & (Z80_MREQ | Z80_RD)) == (Z80_MREQ | Z80_RD)) {
     uint16_t address = z80_address(pins);
-    pins = z80_set_data(pins, cpc->read_page[address >> 14][address & 0x3FFF]);
+    pins = z80_set_data(pins, read_memory(cpc, address));
   } else if ((pins & (Z80_MREQ | Z80_WR)) == (Z80_MREQ | Z80_WR)) {
     uint16_t address = z80_address(pins);
     cpc->write_page[address >> 14][address & 0x3FFF] = z80_data(pins);
@@ -834,9 +834,7 @@ void cpc_sound_socket(const cpc_t *cpc, uint16_t *left, uint16_t *right) {
   *right = (uint16_t)((22 * c + 10 * b + 16) / 32);
 }
 
-uint8_t cpc_peek(const cpc_t *cpc, uint16_t address) {
-  return cpc->read_page[address >> 14][address & 0x3FFF];
-}
+uint8_t cpc_peek(const cpc_t *cpc, uint16_t address) { return read_memory(cpc, address); }
 
 void cpc_poke(cpc_t *cpc, uint16_t address, uint8_t value) {
   cpc->write_page[address >> 14][address & 0x3FFF] = value;

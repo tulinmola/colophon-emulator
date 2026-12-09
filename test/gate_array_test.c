@@ -589,25 +589,25 @@ static void every_byte_paints_what_the_structure_says(void) {
   }
 }
 
-/* RMR keeps two bits of the mode, so a wider value can only come from
-   outside the chip: a host writing the field, or a snapshot read into it.
-   The serialiser indexes four rows by it and must read no further, and every
-   value wider than the two bits answers as mode 3, the last row, where the
-   decoder's own default case sends it. */
+/* RMR keeps two bits of the mode, so a wider value can only come from a host
+   writing the field. No chip has such a mode; here it paints as mode 3. */
 static void a_mode_wider_than_rmr_keeps_paints_as_mode_3(void) {
   gate_array_init(&gate_array);
   inks_differ_from_their_pens();
   gate_array_write(&gate_array, 0x8F); /* RMR: mode 3 */
   take_the_mode();
-  uint8_t expected[GATE_ARRAY_SAMPLES_PER_CHARACTER];
-  serialise(0x88, 0x30, expected);
   const uint8_t wider[] = {4, 5, 6, 7, 0x80, 0xFF};
-  for (size_t index = 0; index < sizeof wider / sizeof wider[0]; index++) {
-    gate_array.mode = wider[index];
-    uint8_t samples[GATE_ARRAY_SAMPLES_PER_CHARACTER];
-    serialise(0x88, 0x30, samples);
-    for (int sample = 0; sample < GATE_ARRAY_SAMPLES_PER_CHARACTER; sample++) {
-      TEST_EQUAL(samples[sample], expected[sample]);
+  for (int byte = 0; byte < 256; byte++) {
+    gate_array.mode = 3;
+    uint8_t expected[GATE_ARRAY_SAMPLES_PER_CHARACTER];
+    serialise((uint8_t)byte, (uint8_t)~byte, expected);
+    for (size_t index = 0; index < sizeof wider / sizeof wider[0]; index++) {
+      gate_array.mode = wider[index];
+      uint8_t samples[GATE_ARRAY_SAMPLES_PER_CHARACTER];
+      serialise((uint8_t)byte, (uint8_t)~byte, samples);
+      for (int sample = 0; sample < GATE_ARRAY_SAMPLES_PER_CHARACTER; sample++) {
+        TEST_EQUAL(samples[sample], expected[sample]);
+      }
     }
   }
 }
